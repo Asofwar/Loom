@@ -137,7 +137,7 @@ LoomDesktop installs the system media transport controls as `Platform.current.me
 
 LoomDesktop answers `Platform.current.input.idleTime` on Linux and Windows. The Rust host asks Mutter's `IdleMonitor` or the X11 screen saver extension on Linux and `GetLastInputInfo` on Windows, and `LinuxIdleTime` and `WindowsIdleTime` turn the readings into seconds. A Wayland session never uses the X11 reading. Without an answer from the system, the time since the last key, click, scroll or pointer move in the window is used.
 
-`LOOM_IDLE_SMOKE` turns on the native test. It moves the pointer on Windows. On Linux set it to a program that sends input to the session.
+`LOOM_IDLE_SMOKE` turns on the native test on Windows. It moves the pointer.
 
 ## Linux file panels and notifications
 
