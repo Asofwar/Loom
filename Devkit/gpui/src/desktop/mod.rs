@@ -8,6 +8,7 @@ mod displays;
 mod drops;
 mod field;
 mod glide;
+mod idle;
 #[cfg(feature = "capture")]
 mod lifecycle;
 mod media;
