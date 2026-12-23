@@ -107,6 +107,30 @@ public final class CommitTrace {
 
     var isRecording: () -> Bool = { false }
 
+    func ranQueueBlock(_ kind: String, _ frames: [UnsafeMutableRawPointer], _ entry: UnsafeMutableRawPointer?) {
+        guard enabled, !muted, flushed, isRecording() else { return }
+        let name = kind + " " + (entry.map { AllocationTrace.describe(UInt(bitPattern: $0)) } ?? "?")
+        if blocks.count < 40 { blocks.append(name) }
+        let known = seen != nil
+        check("queue block")
+        if !known, seen != nil, opener == nil {
+            opener = [name, "SCHEDULED BY"] + frames.dropFirst(2).map { AllocationTrace.describe(UInt(bitPattern: $0)) }
+        }
+    }
+
+    private func connectQueueProbe() {
+        typealias Report = @convention(c) (UnsafePointer<CChar>, UnsafePointer<UnsafeMutableRawPointer?>, Int32, UnsafeMutableRawPointer?) -> Void
+        typealias Connect = @convention(c) (Report?) -> Void
+        guard let symbol = dlsym(UnsafeMutableRawPointer(bitPattern: -2), "queue_probe_report") else {
+            FileHandle.standardError.write(Data("### QUEUE PROBE missing\n".utf8))
+            return
+        }
+        unsafeBitCast(symbol, to: Connect.self)({ kind, frames, count, entry in
+            CommitTrace.shared.ranQueueBlock(String(cString: kind), (0..<Int(count)).compactMap { frames[$0] }, entry)
+        })
+        FileHandle.standardError.write(Data("### QUEUE PROBE connected\n".utf8))
+    }
+
     private func check(_ place: String) {
         guard enabled, flushed, seen == nil, isOutside() else { return }
         muted = true
@@ -139,6 +163,7 @@ public final class CommitTrace {
     func install() {
         guard enabled, !installed else { return }
         installed = true
+        connectQueueProbe()
         for name in ["CALayer", "CAShapeLayer", "CAGradientLayer", "CATextLayer", "CAMetalLayer", "CAReplicatorLayer", "CATransformLayer", "CABackdropLayer", "CATiledLayer"] {
             guard let type = NSClassFromString(name) else { continue }
             hookAll(type, label: name) { CommitTrace.shared.touch($0) }

@@ -16,7 +16,7 @@ for block in re.split(r"(?m)^=== ", text)[1:]:
     for e in re.split(r"(?m)^-- ", body)[1:]:
         kind, _, rest = e.partition("\n")
         frames = [frame(l) for l in rest.splitlines() if l.strip()]
-        entries.append((re.sub(r" at [\d.]+ ms", "", kind), tuple(f for f in frames if kind.startswith(('quartz', 'callouts')) or not SKIP.search(f))[:40 if kind.startswith('blocks') else 16]))
+        entries.append((re.sub(r" at [\d.]+ ms", "", kind), tuple(f for f in frames if kind.startswith(('quartz', 'callouts')) or not SKIP.search(f))[:40 if kind.startswith(('blocks', 'implicit')) else 16]))
     scenes.setdefault(m[1], []).append((int(m[2]), int(m[3]), float(m[4]), tuple(entries)))
 stacks = {}
 def ident(entry):
