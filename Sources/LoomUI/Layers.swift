@@ -4206,6 +4206,17 @@ final class ScrollLayer: LoomLayer {
             scheduleIndicatorFade(after: left)
             return
         }
+        let fade = { [weak self] () -> Void in self?.fadeIndicator() }
+        if !LoomFrameCommit.inNextFrame(fade) { fade() }
+    }
+
+    private func fadeIndicator() {
+        guard indicatorHideAt.isFinite, indicatorHideAt > 0 else { return }
+        let left = indicatorHideAt - ScrollLayer.indicatorClock()
+        guard left <= 0.002 else {
+            if !indicatorFadeScheduled { scheduleIndicatorFade(after: left) }
+            return
+        }
         indicatorHideAt = 0
         guard indicator.opacity != 0 else { return }
         indicator.opacity = 0

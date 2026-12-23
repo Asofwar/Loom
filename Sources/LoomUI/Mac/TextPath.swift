@@ -243,12 +243,14 @@ final class TextStream {
             show.fillMode = .backwards
             edge.add(show, forKey: "loom.stream.show")
         }
-        CATransaction.setCompletionBlock { [weak self] in
+        let end = { [weak self] () -> Void in
             self?.finish()
             completion()
         }
-        solid.add(grow, forKey: "loom.stream.grow")
-        edge.add(slide, forKey: "loom.stream.slide")
+        LoomFrameCommit.animate([solid, edge], keys: ["loom.stream.grow", "loom.stream.slide"], then: end) {
+            solid.add(grow, forKey: "loom.stream.grow")
+            edge.add(slide, forKey: "loom.stream.slide")
+        }
         CATransaction.commit()
     }
 
