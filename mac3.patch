@@ -1,0 +1,5328 @@
+From 80bebb4fb1bf9d434a904ef9f40eb796fe1a27f3 Mon Sep 17 00:00:00 2001
+From: Asofwar <7397608+Asofwar@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 00:36:57 +0000
+Subject: [PATCH 1/2] Play document sounds in LoomDesktop on Linux and Windows
+
+---
+ .github/workflows/xplat.yml                   |   4 +-
+ Devkit/GPUILinux/README.md                    |   4 +-
+ Devkit/desktop/Package.swift                  |   2 +-
+ Devkit/desktop/README.md                      |   4 +-
+ .../Sources/CLoomHost/include/loom_host.h     |  11 +
+ .../Sources/LoomDesktop/DocumentAudio.swift   |  93 ++++
+ .../desktop/Sources/LoomDesktop/Screen.swift  |  15 +-
+ Devkit/desktop/Sources/LoomDesktop/main.swift |   3 +
+ .../LoomDesktopTests/DocumentAudioTests.swift |  94 ++++
+ Devkit/desktop/Tests/lifecycle/Cargo.lock     | 513 +++++++++++++++---
+ Devkit/gpui/Cargo.lock                        | 513 +++++++++++++++---
+ Devkit/gpui/Cargo.toml                        |   5 +-
+ Devkit/gpui/src/desktop/audio.rs              | 233 ++++++++
+ Devkit/gpui/src/desktop/mod.rs                |   2 +
+ Package.swift                                 |   6 +-
+ Sources/LoomAudio/AudioNodes.swift            | 481 ++++++++++++++++
+ Sources/LoomAudio/AudioStream.swift           | 175 ------
+ Sources/LoomAudio/AudioViews.swift            |  35 ++
+ Sources/LoomAudio/Portable/AudioClip.swift    |   2 +-
+ Sources/LoomAudio/Portable/AudioEngine.swift  | 166 ++++++
+ Sources/LoomAudio/Portable/AudioMixer.swift   | 369 +++++++++++++
+ .../Portable/AudioMixerDefaults.swift         |  12 +
+ .../LoomAudio/Portable/AudioPlayback.swift    |  44 ++
+ .../{ => Portable}/AudioPlugin.swift          |  63 +--
+ .../AudioSession.swift}                       | 404 +-------------
+ Sources/LoomAudio/Portable/AudioTimers.swift  |  31 ++
+ .../LoomAudioMixerTests/AudioMixerTests.swift | 132 +++++
+ Tests/LoomAudioTests/AudioEngineTests.swift   |   2 +
+ Tests/LoomAudioTests/AudioNodeAccess.swift    |  14 +
+ docs/architecture.md                          |   2 +-
+ docs/audio.md                                 |  15 +-
+ 31 files changed, 2697 insertions(+), 752 deletions(-)
+ create mode 100644 Devkit/desktop/Sources/LoomDesktop/DocumentAudio.swift
+ create mode 100644 Devkit/desktop/Tests/LoomDesktopTests/DocumentAudioTests.swift
+ create mode 100644 Devkit/gpui/src/desktop/audio.rs
+ create mode 100644 Sources/LoomAudio/AudioNodes.swift
+ delete mode 100644 Sources/LoomAudio/AudioStream.swift
+ create mode 100644 Sources/LoomAudio/AudioViews.swift
+ create mode 100644 Sources/LoomAudio/Portable/AudioEngine.swift
+ create mode 100644 Sources/LoomAudio/Portable/AudioMixer.swift
+ create mode 100644 Sources/LoomAudio/Portable/AudioMixerDefaults.swift
+ create mode 100644 Sources/LoomAudio/Portable/AudioPlayback.swift
+ rename Sources/LoomAudio/{ => Portable}/AudioPlugin.swift (93%)
+ rename Sources/LoomAudio/{AudioEngine.swift => Portable/AudioSession.swift} (55%)
+ create mode 100644 Sources/LoomAudio/Portable/AudioTimers.swift
+ create mode 100644 Tests/LoomAudioMixerTests/AudioMixerTests.swift
+ create mode 100644 Tests/LoomAudioTests/AudioNodeAccess.swift
+
+diff --git a/.github/workflows/xplat.yml b/.github/workflows/xplat.yml
+index 780fa95..812a048 100644
+--- a/.github/workflows/xplat.yml
++++ b/.github/workflows/xplat.yml
+@@ -70,7 +70,7 @@ jobs:
+         if: matrix.crate == 'gpui' && runner.os == 'Linux'
+         run: |
+           sudo apt-get update
+-          sudo apt-get install -y libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config
++          sudo apt-get install -y libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev pkg-config
+       - name: Install Metal compiler
+         if: matrix.crate == 'gpui' && runner.os == 'macOS'
+         run: xcrun -f metal || xcodebuild -downloadComponent MetalToolchain
+@@ -134,7 +134,7 @@ jobs:
+         if: runner.os == 'Linux'
+         run: |
+           sudo apt-get update
+-          sudo apt-get install -y imagemagick libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb
++          sudo apt-get install -y imagemagick libasound2-dev libfontconfig-dev libwayland-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config x11-apps xdotool xvfb
+       - name: Import Swift signing keys for Swiftly
+         if: runner.os == 'Linux'
+         shell: bash
+diff --git a/Devkit/GPUILinux/README.md b/Devkit/GPUILinux/README.md
+index 177064a..59b36aa 100644
+--- a/Devkit/GPUILinux/README.md
++++ b/Devkit/GPUILinux/README.md
+@@ -12,14 +12,14 @@ Display prerequisites:
+ 
+ - An X server, or XWayland, with `DISPLAY` set to it, for example `DISPLAY=:0`.
+ - X11 client libraries and the XCB libraries used by GPUI: `libx11-xcb-dev`, `libxcb-randr0-dev`, `libxcb-xfixes0-dev`.
+-- `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libfontconfig-dev` and `pkg-config` to build.
++- `libasound2-dev`, `libxkbcommon-dev`, `libxkbcommon-x11-dev`, `libfontconfig-dev` and `pkg-config` to build.
+ - A Vulkan driver, such as `mesa-vulkan-drivers`, for GPUI's renderer.
+ - `xvfb` to run the window without a physical display.
+ 
+ On Debian or Ubuntu:
+ 
+ ```sh
+-sudo apt-get install -y libfontconfig-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
++sudo apt-get install -y libasound2-dev libfontconfig-dev libx11-xcb-dev libxcb-randr0-dev libxcb-xfixes0-dev libxkbcommon-dev libxkbcommon-x11-dev mesa-vulkan-drivers pkg-config xvfb
+ ```
+ 
+ If `DISPLAY` is unset or empty, the example exits because GPUI would otherwise start in headless mode and would not open an X11 window. If `DISPLAY` is set to a display that cannot be reached, the X11 connection fails. Run the smoke command under `xvfb` when there is no physical X display.
+diff --git a/Devkit/desktop/Package.swift b/Devkit/desktop/Package.swift
+index 9772171..625848c 100644
+--- a/Devkit/desktop/Package.swift
++++ b/Devkit/desktop/Package.swift
+@@ -43,7 +43,7 @@ let package = Package(
+         .testTarget(name: "LoomDesktopTests", dependencies: ["LoomDesktop"], linkerSettings: secondTestLink),
+         .executableTarget(
+             name: "LoomDesktop",
+-            dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomGeometry", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom")],
++            dependencies: ["CLoomHost", .product(name: "LoomCore", package: "Loom"), .product(name: "LoomCompiler", package: "Loom"), .product(name: "LoomGeometry", package: "Loom"), .product(name: "LoomBenchScenes", package: "Loom"), .product(name: "LoomAudio", package: "Loom", condition: .when(platforms: [.linux, .windows]))],
+             swiftSettings: Context.environment["LOOM_HOST_CAPTURE"] == "0" ? [] : [.define("LOOM_CAPTURE")],
+             linkerSettings: hostLink
+         ),
+diff --git a/Devkit/desktop/README.md b/Devkit/desktop/README.md
+index bb10d0e..459b594 100644
+--- a/Devkit/desktop/README.md
++++ b/Devkit/desktop/README.md
+@@ -12,7 +12,9 @@ LoomDesktop runs Loom screens in a GPUI window on macOS, Linux and Windows. Loom
+ 
+ Without arguments it opens a list of screens. Escape returns to the list unless the screen takes the key. `--help` prints every option.
+ 
+-Video needs `ffmpeg` with libvpx beside the program or on PATH. The Windows package has it. Linux needs a Vulkan driver, Wayland or X11, fontconfig and libxkbcommon.
++Video needs `ffmpeg` with libvpx beside the program or on PATH. The Windows package has it. Linux needs a Vulkan driver, Wayland or X11, fontconfig, libxkbcommon and the ALSA library (libasound).
++
++On Linux and Windows `.sound`, `.audio` and `audio.*` play through the default output device, with the built-in sounds only. Sound pauses while another screen is shown. Without a device the screen runs silently and tries again, at first after a second and later every eight seconds. `--shot` and `--bench` make no sound. On macOS LoomDesktop has no sound yet.
+ 
+ ## Liquid Glass
+ 
+diff --git a/Devkit/desktop/Sources/CLoomHost/include/loom_host.h b/Devkit/desktop/Sources/CLoomHost/include/loom_host.h
+index 9f6718c..15e5fce 100644
+--- a/Devkit/desktop/Sources/CLoomHost/include/loom_host.h
++++ b/Devkit/desktop/Sources/CLoomHost/include/loom_host.h
+@@ -109,6 +109,17 @@ void loom_access_action(const char *_Nonnull name);
+ void loom_host_redraw(void);
+ bool loom_host_active(void);
+ void loom_host_wake(double seconds);
++#if defined(_WIN32) || (defined(__linux__) && !defined(__ANDROID__))
++typedef struct { const float *_Nonnull data; size_t length; } LoomAudioSamples;
++bool loom_audio_start(void (*_Nonnull fill)(uint32_t frames), void (*_Nonnull lost)(void));
++void loom_audio_pause(void);
++bool loom_audio_playing(void);
++void loom_audio_push(LoomAudioSamples samples);
++static inline void loom_audio_queue(const float *_Nonnull data, size_t length) {
++    if (length > 0) { loom_audio_push((LoomAudioSamples){data, length}); }
++}
++#endif
++
+ void loom_host_attend(void (*_Nonnull work)(void));
+ void loom_host_signal(void);
+ #ifdef _WIN32
+diff --git a/Devkit/desktop/Sources/LoomDesktop/DocumentAudio.swift b/Devkit/desktop/Sources/LoomDesktop/DocumentAudio.swift
+new file mode 100644
+index 0000000..5eb2df3
+--- /dev/null
++++ b/Devkit/desktop/Sources/LoomDesktop/DocumentAudio.swift
+@@ -0,0 +1,93 @@
++#if os(Linux) || os(Windows)
++import CLoomHost
++import Foundation
++import LoomAudio
++import LoomCore
++import LoomUI
++
++extension Screen: LoomAudioHost {
++    var trust: LoomTrust { runtime.trust }
++    var bounds: CGRect { CGRect(origin: .zero, size: size) }
++    var sounds: LoomAudioAssetSource? { nil }
++    var spatialAudioSources: [LoomSpatialAudioSource] { [] }
++    var audioPlugin: LoomAudioPlugin? { sound }
++
++    var loomIsVisible: Bool {
++        var root = self
++        while let parent = root.parent { root = parent }
++        return Desktop.screen === root
++    }
++
++    func absoluteFrame(_ element: Element) -> CGRect { window(element).bounds(CGRect(origin: .zero, size: element.frame.size)) }
++
++    func element(withId id: String) -> Element? {
++        var found: Element?
++        runtime.root.forEachDescendant { element in
++            if found == nil, element.style.id == id { found = element }
++        }
++        return found
++    }
++
++    func loomFrames(maxFps: Double, _ tick: @escaping (Double) -> Void) -> () -> Void {
++        LoomAudioTimers.shared.schedule(every: 1 / max(1, maxFps)) { [weak self] in
++            if let self { tick(self.clock.now) }
++        }
++    }
++}
++
++final class HostAudio: LoomAudioDevice {
++    private static weak var mixer: LoomAudioMixer?
++    private static var block: [Float] = []
++
++    static func install() {
++        loom_host_attend { _ = RunLoop.main.run(mode: .default, before: .distantPast) }
++        LoomAudioTimers.shared = HostAudioTimers()
++        LoomAudioMixer.makeDevice = { mixer in
++            HostAudio.mixer = mixer
++            return HostAudio()
++        }
++        LoomAudio.install()
++    }
++
++    var isRendering: Bool { loom_audio_playing() }
++
++    func start() -> Bool {
++        loom_audio_start({ frames in
++            guard let mixer = HostAudio.mixer else { return }
++            if HostAudio.block.count != Int(frames) * 2 { HostAudio.block = [Float](repeating: 0, count: Int(frames) * 2) }
++            mixer.render(into: &HostAudio.block)
++            loom_audio_queue(HostAudio.block, HostAudio.block.count)
++        }, {
++            LoomAudioTimers.shared.main { HostAudio.mixer?.deviceLost() }
++        })
++    }
++
++    func pause() { loom_audio_pause() }
++}
++
++final class HostAudioTimers: LoomAudioScheduling {
++    private let queue = DispatchQueue(label: "loom.audio.timers")
++
++    func schedule(after seconds: Double, _ work: @escaping () -> Void) -> () -> Void { start(seconds, repeating: .infinity, work) }
++    func schedule(every seconds: Double, _ work: @escaping () -> Void) -> () -> Void { start(seconds, repeating: seconds, work) }
++
++    func main(_ work: @escaping () -> Void) {
++        DispatchQueue.main.async(execute: work)
++        loom_host_signal()
++    }
++
++    private func start(_ delay: Double, repeating interval: Double, _ work: @escaping () -> Void) -> () -> Void {
++        let timer = DispatchSource.makeTimerSource(queue: queue)
++        var cancelled = false
++        timer.schedule(deadline: .now() + delay, repeating: interval)
++        timer.setEventHandler { [weak self] in
++            self?.main { if !cancelled { work() } }
++        }
++        timer.resume()
++        return {
++            cancelled = true
++            timer.cancel()
++        }
++    }
++}
++#endif
+diff --git a/Devkit/desktop/Sources/LoomDesktop/Screen.swift b/Devkit/desktop/Sources/LoomDesktop/Screen.swift
+index 854d276..6dd8aeb 100644
+--- a/Devkit/desktop/Sources/LoomDesktop/Screen.swift
++++ b/Devkit/desktop/Sources/LoomDesktop/Screen.swift
+@@ -2,11 +2,14 @@ import CLoomHost
+ import Foundation
+ import LoomCompiler
+ import LoomCore
++#if os(Linux) || os(Windows)
++import LoomAudio
++#endif
+ 
+ final class Screen: LoomRuntimeDelegate {
+     private lazy var session = open()
+     private lazy var focusedFieldSlot = document.slot(named: "$focusedField")
+-    private let document: Document
++    let document: Document
+     private let state: [String: Value]
+     private let libraries: LoomLibraries
+     private let rightToLeft: Bool
+@@ -27,7 +30,7 @@ final class Screen: LoomRuntimeDelegate {
+     private let shade: String?
+     private(set) var background = Ink.clear
+     private var updates: [String: Value]
+-    private var size: CGSize
++    private(set) var size: CGSize
+     private var pointer: CGPoint?
+     private var hoverTarget: Element?
+     private var lastHoverPoint = CGPoint.zero
+@@ -65,7 +68,7 @@ final class Screen: LoomRuntimeDelegate {
+     private let loadMore = LoomLoadMoreTracker()
+     private var unrevealed: Element?
+     var nested: [String: Screen] = [:]
+-    private weak var parent: Screen?
++    private(set) weak var parent: Screen?
+     private weak var hoveredChild: Screen?
+     private weak var pressedChild: Screen?
+     private weak var draggedChild: Screen?
+@@ -77,6 +80,9 @@ final class Screen: LoomRuntimeDelegate {
+     var pressed: ((String, String, Range<Int>) -> Bool)?
+     var submitted: ((String, String) -> Void)?
+     var opened: ((String) -> Void)?
++    #if os(Linux) || os(Windows)
++    private(set) lazy var sound = LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: self) : nil
++    #endif
+     var resized: ((CGSize) -> Void)?
+     let title: String
+     let initialSize: CGSize
+@@ -272,6 +278,9 @@ final class Screen: LoomRuntimeDelegate {
+         if hoveredChild == nil, pointer != nil { cursor() }
+         publish()
+         if parent == nil { describe() }
++        #if os(Linux) || os(Windows)
++        sound?.didRender()
++        #endif
+         loadMore.check(runtime) { _ = runtime.handle("loadMore", [.string($0)]) }
+         let due = clock.next.map { max(0, $0 - time) }
+         if let next = [wake, due, swiping ? 1.0 / 60 : nil].compactMap({ $0 }).min() { loom_host_wake(next) }
+diff --git a/Devkit/desktop/Sources/LoomDesktop/main.swift b/Devkit/desktop/Sources/LoomDesktop/main.swift
+index 45dde00..c78b55a 100644
+--- a/Devkit/desktop/Sources/LoomDesktop/main.swift
++++ b/Devkit/desktop/Sources/LoomDesktop/main.swift
+@@ -76,6 +76,9 @@ do {
+         screen.type(text)
+     }
+     #endif
++    #if os(Linux) || os(Windows)
++    if options.shot == nil, options.bench == nil { HostAudio.install() }
++    #endif
+     let screen: Screen
+     if let name = options.bench {
+         #if LOOM_CAPTURE
+diff --git a/Devkit/desktop/Tests/LoomDesktopTests/DocumentAudioTests.swift b/Devkit/desktop/Tests/LoomDesktopTests/DocumentAudioTests.swift
+new file mode 100644
+index 0000000..8a65e67
+--- /dev/null
++++ b/Devkit/desktop/Tests/LoomDesktopTests/DocumentAudioTests.swift
+@@ -0,0 +1,94 @@
++#if os(Linux) || os(Windows)
++@testable import LoomDesktop
++import LoomAudio
++import LoomCompiler
++import XCTest
++
++final class DocumentAudioTests: XCTestCase {
++    private final class Device: LoomAudioDevice {
++        var isRendering = false
++
++        func start() -> Bool {
++            isRendering = true
++            return true
++        }
++
++        func pause() { isRendering = false }
++    }
++
++    private let size = CGSize(width: 200, height: 100)
++    private let device = Device()
++
++    override func setUp() {
++        LoomAudio.install()
++        LoomAudioMixer.makeDevice = { [device] _ in device }
++        LoomAudioEngine.shared = LoomAudioEngine(offline: false)
++    }
++
++    override func tearDown() {
++        Desktop.screen = nil
++        LoomAudioMixer.makeDevice = nil
++    }
++
++    private func show(_ body: String) throws -> Screen {
++        let screen = try Screen(document: LoomCompiler.compile(body), title: "", size: size, state: [:])
++        Desktop.screen = screen
++        screen.clock.uptime = { 0 }
++        screen.frame(size, scale: 1, time: 0)
++        return screen
++    }
++
++    private func tap(_ screen: Screen, at point: CGPoint) {
++        screen.down(point, button: 0, clicks: 1, modifiers: 0)
++        screen.up(point, button: 0, clicks: 1, modifiers: 0)
++        screen.frame(size, scale: 1, time: 0.1)
++    }
++
++    func testATapPlaysASound() throws {
++        let screen = try show("""
++        import audio
++        Rect().frame(width: 200, height: 100).onTap { audio.play("builtin:blip") }
++        """)
++        XCTAssertEqual(screen.sound?.session.activeVoices, 0)
++        XCTAssertFalse(device.isRendering)
++        tap(screen, at: CGPoint(x: 50, y: 50))
++        XCTAssertEqual(screen.sound?.session.activeVoices, 1)
++        XCTAssertTrue(device.isRendering)
++    }
++
++    func testALoopFollowsState() throws {
++        let screen = try show("""
++        state on = false
++        Rect().frame(width: 200, height: 100).sound("builtin:engine", loop: true, playing: on, fade: 0)
++        """)
++        XCTAssertEqual(screen.sound?.session.activeVoices, 0)
++        screen.change(0) { $0.set("on", .bool(true)) }
++        screen.frame(size, scale: 1, time: 0.1)
++        XCTAssertEqual(screen.sound?.session.activeVoices, 1)
++    }
++
++    func testAnotherScreenPausesTheSound() throws {
++        let screen = try show("Rect().frame(width: 200, height: 100).sound(\"builtin:engine\", loop: true)")
++        XCTAssertEqual(screen.sound?.session.paused, false)
++        Desktop.screen = nil
++        RunLoop.main.run(until: Date(timeIntervalSinceNow: 0.4))
++        XCTAssertEqual(screen.sound?.session.paused, true)
++    }
++
++    func testAScrolledViewIsPlacedWhereItIsSeen() throws {
++        let screen = try show("""
++        ScrollView { VStack(spacing: 0) { Rect().frame(width: 200, height: 300); Rect().frame(width: 50, height: 50).id("horn") } }.frame(width: 200, height: 100)
++        """)
++        let horn = try XCTUnwrap(screen.element(withId: "horn"))
++        let before = screen.absoluteFrame(horn)
++        screen.runtime.root.forEachDescendant { if $0.kind == .scroll { $0.scrollOffset.y = 250 } }
++        if screen.runtime.root.kind == .scroll { screen.runtime.root.scrollOffset.y = 250 }
++        XCTAssertEqual(before.minY, 300)
++        XCTAssertEqual(screen.absoluteFrame(horn).minY, 50)
++    }
++
++    func testASilentDocumentHasNoSession() throws {
++        XCTAssertNil(try show("Text(\"Quiet\")").sound)
++    }
++}
++#endif
+diff --git a/Devkit/desktop/Tests/lifecycle/Cargo.lock b/Devkit/desktop/Tests/lifecycle/Cargo.lock
+index 32fa0c7..468bd65 100644
+--- a/Devkit/desktop/Tests/lifecycle/Cargo.lock
++++ b/Devkit/desktop/Tests/lifecycle/Cargo.lock
+@@ -78,8 +78,8 @@ dependencies = [
+  "accesskit_consumer",
+  "hashbrown 0.17.2",
+  "static_assertions",
+- "windows",
+- "windows-core",
++ "windows 0.62.2",
++ "windows-core 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -148,6 +148,28 @@ version = "0.2.22"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
+ 
++[[package]]
++name = "alsa"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed7572b7ba83a31e20d1b48970ee402d2e3e0537dcfe0a3ff4d6eb7508617d43"
++dependencies = [
++ "alsa-sys",
++ "bitflags 2.13.2",
++ "cfg-if",
++ "libc",
++]
++
++[[package]]
++name = "alsa-sys"
++version = "0.3.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "db8fee663d06c4e303404ef5f40488a53e062f89ba8bfed81f42325aafad1527"
++dependencies = [
++ "libc",
++ "pkg-config",
++]
++
+ [[package]]
+ name = "android_system_properties"
+ version = "0.1.7"
+@@ -252,7 +274,7 @@ version = "0.14.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "futures-channel",
+  "futures-util",
+  "getrandom 0.4.4",
+@@ -501,6 +523,12 @@ dependencies = [
+  "serde",
+ ]
+ 
++[[package]]
++name = "bitflags"
++version = "1.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a"
++
+ [[package]]
+ name = "bitflags"
+ version = "2.13.2"
+@@ -637,7 +665,7 @@ version = "0.14.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "polling",
+  "rustix",
+  "tracing",
+@@ -698,6 +726,12 @@ dependencies = [
+  "shlex",
+ ]
+ 
++[[package]]
++name = "cesu8"
++version = "1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c"
++
+ [[package]]
+ name = "cfg-if"
+ version = "1.0.5"
+@@ -823,6 +857,16 @@ version = "1.0.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
+ 
++[[package]]
++name = "combine"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22"
++dependencies = [
++ "bytes",
++ "memchr",
++]
++
+ [[package]]
+ name = "concurrent-queue"
+ version = "2.5.0"
+@@ -907,7 +951,7 @@ version = "0.24.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "fa95a34622365fa5bbf40b20b75dba8dfa8c94c734aea8ac9a5ca38af14316f1"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "core-foundation",
+  "core-graphics-types",
+  "foreign-types",
+@@ -920,7 +964,7 @@ version = "0.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3d44a101f213f6c4cdc1853d4b78aef6db6bdfa3468798cc1d9912f4735013eb"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "core-foundation",
+  "libc",
+ ]
+@@ -952,13 +996,27 @@ dependencies = [
+  "libm",
+ ]
+ 
++[[package]]
++name = "coreaudio-rs"
++version = "0.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1aae284fbaf7d27aa0e292f7677dfbe26503b0d555026f702940805a630eac17"
++dependencies = [
++ "bitflags 1.3.2",
++ "libc",
++ "objc2-audio-toolbox",
++ "objc2-core-audio",
++ "objc2-core-audio-types",
++ "objc2-core-foundation",
++]
++
+ [[package]]
+ name = "cosmic-text"
+ version = "0.19.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "fontdb",
+  "harfrust 0.5.2",
+  "linebender_resource_handle",
+@@ -976,6 +1034,32 @@ dependencies = [
+  "unicode-segmentation",
+ ]
+ 
++[[package]]
++name = "cpal"
++version = "0.16.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cbd307f43cc2a697e2d1f8bc7a1d824b5269e052209e28883e5bc04d095aaa3f"
++dependencies = [
++ "alsa",
++ "coreaudio-rs",
++ "dasp_sample",
++ "jni",
++ "js-sys",
++ "libc",
++ "mach2 0.4.3",
++ "ndk",
++ "ndk-context",
++ "num-derive",
++ "num-traits",
++ "objc2-audio-toolbox",
++ "objc2-core-audio",
++ "objc2-core-audio-types",
++ "wasm-bindgen",
++ "wasm-bindgen-futures",
++ "web-sys",
++ "windows 0.54.0",
++]
++
+ [[package]]
+ name = "cpubits"
+ version = "0.1.1"
+@@ -1109,6 +1193,12 @@ version = "1.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+ 
++[[package]]
++name = "dasp_sample"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
++
+ [[package]]
+ name = "data-url"
+ version = "0.3.2"
+@@ -1182,7 +1272,7 @@ version = "0.3.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "objc2 0.6.5",
+ ]
+@@ -1203,7 +1293,7 @@ dependencies = [
+  "smithay-client-toolkit",
+  "thiserror 2.0.21",
+  "widestring",
+- "windows",
++ "windows 0.62.2",
+  "xcb",
+ ]
+ 
+@@ -1902,7 +1992,7 @@ dependencies = [
+  "log",
+  "presser",
+  "thiserror 2.0.21",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -1915,7 +2005,7 @@ dependencies = [
+  "async-channel",
+  "async-task",
+  "backtrace",
+- "bitflags",
++ "bitflags 2.13.2",
+  "blocking",
+  "derive_more",
+  "env_logger",
+@@ -1971,7 +2061,7 @@ dependencies = [
+  "uuid",
+  "waker-fn",
+  "web-time",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -1994,7 +2084,7 @@ dependencies = [
+  "criterion",
+  "libc",
+  "perf-event2",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -2058,7 +2148,7 @@ dependencies = [
+  "gpui_util",
+  "libc",
+  "log",
+- "mach2",
++ "mach2 0.8.1",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-text",
+@@ -2233,8 +2323,8 @@ dependencies = [
+  "unicode-properties",
+  "unicode-segmentation",
+  "uuid",
+- "windows",
+- "windows-core",
++ "windows 0.62.2",
++ "windows-core 0.62.2",
+  "windows-numerics",
+  "windows-registry",
+ ]
+@@ -2260,7 +2350,7 @@ dependencies = [
+  "itertools 0.14.0",
+  "log",
+  "rustc-hash 2.1.5",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -2377,7 +2467,7 @@ version = "0.5.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "core_maths",
+  "read-fonts 0.37.0",
+@@ -2390,7 +2480,7 @@ version = "0.16.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "read-fonts 0.47.0",
+  "smallvec",
+@@ -2833,6 +2923,22 @@ dependencies = [
+  "jiff-tzdb",
+ ]
+ 
++[[package]]
++name = "jni"
++version = "0.21.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97"
++dependencies = [
++ "cesu8",
++ "cfg-if",
++ "combine",
++ "jni-sys 0.3.1",
++ "log",
++ "thiserror 1.0.69",
++ "walkdir",
++ "windows-sys 0.45.0",
++]
++
+ [[package]]
+ name = "jni-sys"
+ version = "0.3.1"
+@@ -3014,6 +3120,7 @@ version = "0.1.0"
+ dependencies = [
+  "anyhow",
+  "clipboard-win",
++ "cpal",
+  "display-info",
+  "futures",
+  "gpui",
+@@ -3033,7 +3140,7 @@ dependencies = [
+  "tiny-skia-path",
+  "wayland-client",
+  "wayland-protocols",
+- "windows",
++ "windows 0.62.2",
+  "winsafe",
+  "x11rb",
+  "zbus 5.19.0",
+@@ -3055,7 +3162,7 @@ dependencies = [
+ name = "loom_win32_shell"
+ version = "0.1.0"
+ dependencies = [
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -3093,6 +3200,15 @@ dependencies = [
+  "uuid",
+ ]
+ 
++[[package]]
++name = "mach2"
++version = "0.4.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
++dependencies = [
++ "libc",
++]
++
+ [[package]]
+ name = "mach2"
+ version = "0.8.1"
+@@ -3220,7 +3336,7 @@ checksum = "17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508"
+ dependencies = [
+  "arrayvec",
+  "bit-set",
+- "bitflags",
++ "bitflags 2.13.2",
+  "cfg-if",
+  "cfg_aliases",
+  "codespan-reporting",
+@@ -3250,6 +3366,26 @@ dependencies = [
+  "rustc-hash 1.1.0",
+ ]
+ 
++[[package]]
++name = "ndk"
++version = "0.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4"
++dependencies = [
++ "bitflags 2.13.2",
++ "jni-sys 0.3.1",
++ "log",
++ "ndk-sys",
++ "num_enum",
++ "thiserror 1.0.69",
++]
++
++[[package]]
++name = "ndk-context"
++version = "0.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b"
++
+ [[package]]
+ name = "ndk-sys"
+ version = "0.6.0+11769913"
+@@ -3329,6 +3465,17 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+ 
++[[package]]
++name = "num-derive"
++version = "0.4.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
+ [[package]]
+ name = "num-integer"
+ version = "0.1.47"
+@@ -3379,6 +3526,28 @@ dependencies = [
+  "libc",
+ ]
+ 
++[[package]]
++name = "num_enum"
++version = "0.7.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5d0bca838442ec211fa11de3a8b0e0e8f3a4522575b5c4c06ed722e005036f26"
++dependencies = [
++ "num_enum_derive",
++ "rustversion",
++]
++
++[[package]]
++name = "num_enum_derive"
++version = "0.7.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
++dependencies = [
++ "proc-macro-crate",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
+ [[package]]
+ name = "objc-sys"
+ version = "0.3.5"
+@@ -3410,7 +3579,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "libc",
+  "objc2 0.5.3",
+@@ -3426,7 +3595,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "libc",
+  "objc2 0.6.5",
+@@ -3442,24 +3611,61 @@ dependencies = [
+  "objc2-uniform-type-identifiers",
+ ]
+ 
++[[package]]
++name = "objc2-audio-toolbox"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
++dependencies = [
++ "bitflags 2.13.2",
++ "libc",
++ "objc2 0.6.5",
++ "objc2-core-audio",
++ "objc2-core-audio-types",
++ "objc2-core-foundation",
++ "objc2-foundation 0.3.2",
++]
++
+ [[package]]
+ name = "objc2-cloud-kit"
+ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "73ad74d880bb43877038da939b7427bba67e9dd42004a18b809ba7d87cee241c"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-foundation 0.3.2",
+ ]
+ 
++[[package]]
++name = "objc2-core-audio"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
++dependencies = [
++ "dispatch2",
++ "objc2 0.6.5",
++ "objc2-core-audio-types",
++ "objc2-core-foundation",
++]
++
++[[package]]
++name = "objc2-core-audio-types"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
++dependencies = [
++ "bitflags 2.13.2",
++ "objc2 0.6.5",
++]
++
+ [[package]]
+ name = "objc2-core-data"
+ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "617fbf49e071c178c0b24c080767db52958f716d9eabdf0890523aeae54773ef"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "objc2 0.5.3",
+  "objc2-foundation 0.2.2",
+@@ -3471,7 +3677,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0b402a653efbb5e82ce4df10683b6b28027616a2715e90009947d50b8dd298fa"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-foundation 0.3.2",
+ ]
+@@ -3482,7 +3688,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "dispatch2",
+  "libc",
+@@ -3495,7 +3701,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "dispatch2",
+  "libc",
+@@ -3533,7 +3739,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+@@ -3545,7 +3751,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+@@ -3565,7 +3771,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "libc",
+  "objc2 0.5.3",
+@@ -3577,7 +3783,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "libc",
+  "objc2 0.6.5",
+@@ -3590,7 +3796,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+ ]
+@@ -3601,7 +3807,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "dd0cba1276f6023976a406a14ffa85e1fdd19df6b0f737b063b95f6c8c7aadd6"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "objc2 0.5.3",
+  "objc2-foundation 0.2.2",
+@@ -3613,7 +3819,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "dispatch2",
+  "objc2 0.6.5",
+@@ -3627,7 +3833,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e42bee7bff906b14b167da2bac5efe6b6a07e6f7c0a21a7308d40c960242dc7a"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "objc2 0.5.3",
+  "objc2-foundation 0.2.2",
+@@ -3640,7 +3846,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+@@ -3663,7 +3869,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+@@ -3687,7 +3893,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "objc2 0.6.5",
+  "objc2-foundation 0.3.2",
+@@ -3901,7 +4107,7 @@ version = "0.1.8"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "575828d9d7d205188048eb1508560607a03d21eafdbba47b8cade1736c1c28e1"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "c-enum",
+  "perf-event-open-sys2",
+ ]
+@@ -3922,7 +4128,7 @@ version = "0.7.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0939b8fad77dfaeb29ebbd35faaeaadbf833167f30975f1b8993bbba09ea0a0f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "c-enum",
+  "libc",
+  "memmap2",
+@@ -4056,7 +4262,7 @@ version = "0.18.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "crc32fast",
+  "fdeflate",
+  "flate2",
+@@ -4215,7 +4421,7 @@ checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
+ dependencies = [
+  "bit-set",
+  "bit-vec",
+- "bitflags",
++ "bitflags 2.13.2",
+  "chacha20",
+  "core_detect",
+  "num-traits",
+@@ -4453,7 +4659,7 @@ version = "0.5.18"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -4462,7 +4668,7 @@ version = "0.9.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -4596,7 +4802,7 @@ version = "1.1.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "errno",
+  "libc",
+  "linux-raw-sys",
+@@ -4923,7 +5129,7 @@ version = "0.20.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "cursor-icon",
+  "libc",
+  "log",
+@@ -4985,7 +5191,7 @@ version = "0.4.0+sdk-1.4.341.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -5164,7 +5370,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
+ dependencies = [
+  "thiserror 2.0.21",
+- "windows",
++ "windows 0.62.2",
+  "windows-version",
+ ]
+ 
+@@ -5747,7 +5953,7 @@ version = "0.31.15"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "rustix",
+  "wayland-backend",
+  "wayland-scanner",
+@@ -5759,7 +5965,7 @@ version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "625c5029dbd43d25e6aa9615e88b829a5cad13b2819c4ae129fdbb7c31ab4c7e"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "cursor-icon",
+  "wayland-backend",
+ ]
+@@ -5781,7 +5987,7 @@ version = "0.32.13"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "23d0c813de3daa2ed6520af85a3bd49b0e722a3078506899aa9686fea58dc4b6"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-scanner",
+@@ -5793,7 +5999,7 @@ version = "20250721.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5806,7 +6012,7 @@ version = "0.3.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5819,7 +6025,7 @@ version = "0.3.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5832,7 +6038,7 @@ version = "0.3.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "eb04e52f7836d7c7976c78ca0250d61e33873c34156a2a1fc9474828ec268234"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5895,7 +6101,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "317ad7329421c30fe5a69a906f730dc07af8a20df6341d9289fcff9af7a9b4cf"
+ dependencies = [
+  "arrayvec",
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "cfg-if",
+  "cfg_aliases",
+@@ -5927,7 +6133,7 @@ dependencies = [
+  "arrayvec",
+  "bit-set",
+  "bit-vec",
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "cfg_aliases",
+  "document-features",
+@@ -6009,7 +6215,7 @@ dependencies = [
+  "arrayvec",
+  "ash",
+  "bit-set",
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "bytemuck",
+  "cfg-if",
+@@ -6048,9 +6254,9 @@ dependencies = [
+  "wgpu-naga-bridge",
+  "wgpu-sync",
+  "wgpu-types",
+- "windows",
+- "windows-core",
+- "windows-result",
++ "windows 0.62.2",
++ "windows-core 0.62.2",
++ "windows-result 0.4.1",
+ ]
+ 
+ [[package]]
+@@ -6083,7 +6289,7 @@ version = "31.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0862eb6089dfbf04cf0a669346e700bd80299dba6c523c648b0d3fa57b155878"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "js-sys",
+  "log",
+@@ -6140,6 +6346,16 @@ version = "0.4.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+ 
++[[package]]
++name = "windows"
++version = "0.54.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9252e5725dbed82865af151df558e754e4a3c2c30818359eb17465f1346a1b49"
++dependencies = [
++ "windows-core 0.54.0",
++ "windows-targets 0.52.6",
++]
++
+ [[package]]
+ name = "windows"
+ version = "0.62.2"
+@@ -6147,7 +6363,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
+ dependencies = [
+  "windows-collections",
+- "windows-core",
++ "windows-core 0.62.2",
+  "windows-future",
+  "windows-numerics",
+ ]
+@@ -6158,7 +6374,17 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610"
+ dependencies = [
+- "windows-core",
++ "windows-core 0.62.2",
++]
++
++[[package]]
++name = "windows-core"
++version = "0.54.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "12661b9c89351d684a50a8a643ce5f608e20243b9fb84687800163429f161d65"
++dependencies = [
++ "windows-result 0.1.2",
++ "windows-targets 0.52.6",
+ ]
+ 
+ [[package]]
+@@ -6170,7 +6396,7 @@ dependencies = [
+  "windows-implement",
+  "windows-interface",
+  "windows-link 0.2.1",
+- "windows-result",
++ "windows-result 0.4.1",
+  "windows-strings",
+ ]
+ 
+@@ -6180,7 +6406,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
+ dependencies = [
+- "windows-core",
++ "windows-core 0.62.2",
+  "windows-link 0.2.1",
+  "windows-threading",
+ ]
+@@ -6225,7 +6451,7 @@ version = "0.3.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
+ dependencies = [
+- "windows-core",
++ "windows-core 0.62.2",
+  "windows-link 0.2.1",
+ ]
+ 
+@@ -6236,10 +6462,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
+ dependencies = [
+  "windows-link 0.2.1",
+- "windows-result",
++ "windows-result 0.4.1",
+  "windows-strings",
+ ]
+ 
++[[package]]
++name = "windows-result"
++version = "0.1.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5e383302e8ec8515204254685643de10811af0ed97ea37210dc26fb0032647f8"
++dependencies = [
++ "windows-targets 0.52.6",
++]
++
+ [[package]]
+ name = "windows-result"
+ version = "0.4.1"
+@@ -6258,6 +6493,15 @@ dependencies = [
+  "windows-link 0.2.1",
+ ]
+ 
++[[package]]
++name = "windows-sys"
++version = "0.45.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "75283be5efb2831d37ea142365f009c02ec203cd29a3ebecbc093d52315b66d0"
++dependencies = [
++ "windows-targets 0.42.2",
++]
++
+ [[package]]
+ name = "windows-sys"
+ version = "0.61.2"
+@@ -6276,6 +6520,37 @@ dependencies = [
+  "windows-link 0.101.0",
+ ]
+ 
++[[package]]
++name = "windows-targets"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8e5180c00cd44c9b1c88adb3693291f1cd93605ded80c250a75d472756b4d071"
++dependencies = [
++ "windows_aarch64_gnullvm 0.42.2",
++ "windows_aarch64_msvc 0.42.2",
++ "windows_i686_gnu 0.42.2",
++ "windows_i686_msvc 0.42.2",
++ "windows_x86_64_gnu 0.42.2",
++ "windows_x86_64_gnullvm 0.42.2",
++ "windows_x86_64_msvc 0.42.2",
++]
++
++[[package]]
++name = "windows-targets"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
++dependencies = [
++ "windows_aarch64_gnullvm 0.52.6",
++ "windows_aarch64_msvc 0.52.6",
++ "windows_i686_gnu 0.52.6",
++ "windows_i686_gnullvm",
++ "windows_i686_msvc 0.52.6",
++ "windows_x86_64_gnu 0.52.6",
++ "windows_x86_64_gnullvm 0.52.6",
++ "windows_x86_64_msvc 0.52.6",
++]
++
+ [[package]]
+ name = "windows-threading"
+ version = "0.2.1"
+@@ -6294,6 +6569,96 @@ dependencies = [
+  "windows-link 0.2.1",
+ ]
+ 
++[[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8"
++
++[[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
++
++[[package]]
++name = "windows_aarch64_msvc"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43"
++
++[[package]]
++name = "windows_aarch64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
++
++[[package]]
++name = "windows_i686_gnu"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f"
++
++[[package]]
++name = "windows_i686_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
++
++[[package]]
++name = "windows_i686_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
++
++[[package]]
++name = "windows_i686_msvc"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060"
++
++[[package]]
++name = "windows_i686_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
++
++[[package]]
++name = "windows_x86_64_gnu"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36"
++
++[[package]]
++name = "windows_x86_64_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
++
++[[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3"
++
++[[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
++
++[[package]]
++name = "windows_x86_64_msvc"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
++
++[[package]]
++name = "windows_x86_64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
++
+ [[package]]
+ name = "winnow"
+ version = "0.7.15"
+@@ -6392,7 +6757,7 @@ version = "1.7.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a6c2ad15e0e922856ee89afe862b8992334bbe7953adad56cd1199358cb30566"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "libc",
+  "quick-xml",
+ ]
+@@ -6416,7 +6781,7 @@ name = "xim-parser"
+ version = "0.2.1"
+ source = "git+https://github.com/zed-industries/xim-rs.git?rev=16f35a2c881b815a2b6cdfd6687988e84f8447d8#16f35a2c881b815a2b6cdfd6687988e84f8447d8"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -6530,7 +6895,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9aefdaeb64fd23280fd64bb0a13426ee68489806517c05b2702156b0c7199882"
+ dependencies = [
+  "async-trait",
+- "bitflags",
++ "bitflags 2.13.2",
+  "endi",
+  "futures-core",
+  "hex",
+@@ -6653,7 +7018,7 @@ name = "zed-font-kit"
+ version = "0.14.1-zed"
+ source = "git+https://github.com/zed-industries/font-kit?rev=94b0f28166665e8fd2f53ff6d268a14955c82269#94b0f28166665e8fd2f53ff6d268a14955c82269"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "byteorder",
+  "core-foundation",
+  "core-graphics",
+diff --git a/Devkit/gpui/Cargo.lock b/Devkit/gpui/Cargo.lock
+index 11530c4..57649bc 100644
+--- a/Devkit/gpui/Cargo.lock
++++ b/Devkit/gpui/Cargo.lock
+@@ -78,8 +78,8 @@ dependencies = [
+  "accesskit_consumer",
+  "hashbrown 0.17.2",
+  "static_assertions",
+- "windows",
+- "windows-core",
++ "windows 0.62.2",
++ "windows-core 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -148,6 +148,28 @@ version = "0.2.22"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "57b212daf2e827b1ccdd778b7eb48ba433e58cb0e4f27b43cd6b7a608425a014"
+ 
++[[package]]
++name = "alsa"
++version = "0.9.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed7572b7ba83a31e20d1b48970ee402d2e3e0537dcfe0a3ff4d6eb7508617d43"
++dependencies = [
++ "alsa-sys",
++ "bitflags 2.13.2",
++ "cfg-if",
++ "libc",
++]
++
++[[package]]
++name = "alsa-sys"
++version = "0.3.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "db8fee663d06c4e303404ef5f40488a53e062f89ba8bfed81f42325aafad1527"
++dependencies = [
++ "libc",
++ "pkg-config",
++]
++
+ [[package]]
+ name = "android_system_properties"
+ version = "0.1.7"
+@@ -252,7 +274,7 @@ version = "0.14.3"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "b60a01f4fbcba6a522ec4d285893bd0ce36f5987a8b3bf636e6aeb2d2acdf8ac"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "futures-channel",
+  "futures-util",
+  "getrandom 0.4.4",
+@@ -501,6 +523,12 @@ dependencies = [
+  "serde",
+ ]
+ 
++[[package]]
++name = "bitflags"
++version = "1.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "bef38d45163c2f1dde094a7dfd33ccf595c92905c8f8f4fdc18d06fb1037718a"
++
+ [[package]]
+ name = "bitflags"
+ version = "2.13.2"
+@@ -637,7 +665,7 @@ version = "0.14.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "43b32313e937c8721c9d17ee9bf60699a6402b4b7c2cb6ac1bee0ffcaa4b4e5e"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "polling",
+  "rustix",
+  "tracing",
+@@ -698,6 +726,12 @@ dependencies = [
+  "shlex",
+ ]
+ 
++[[package]]
++name = "cesu8"
++version = "1.1.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6d43a04d8753f35258c91f8ec639f792891f748a1edbd759cf1dcea3382ad83c"
++
+ [[package]]
+ name = "cfg-if"
+ version = "1.0.5"
+@@ -823,6 +857,16 @@ version = "1.0.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "8f7f11958434c85b6efac08f8299dc08bd263184ce080232e2168940cda4368e"
+ 
++[[package]]
++name = "combine"
++version = "4.6.10"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "4975c25ba6a0c525b83d1595ce81a38c8fdfe494c9d54a16d4b5509c57f8dc22"
++dependencies = [
++ "bytes",
++ "memchr",
++]
++
+ [[package]]
+ name = "concurrent-queue"
+ version = "2.5.0"
+@@ -907,7 +951,7 @@ version = "0.24.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "fa95a34622365fa5bbf40b20b75dba8dfa8c94c734aea8ac9a5ca38af14316f1"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "core-foundation",
+  "core-graphics-types",
+  "foreign-types",
+@@ -920,7 +964,7 @@ version = "0.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "3d44a101f213f6c4cdc1853d4b78aef6db6bdfa3468798cc1d9912f4735013eb"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "core-foundation",
+  "libc",
+ ]
+@@ -952,13 +996,27 @@ dependencies = [
+  "libm",
+ ]
+ 
++[[package]]
++name = "coreaudio-rs"
++version = "0.13.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1aae284fbaf7d27aa0e292f7677dfbe26503b0d555026f702940805a630eac17"
++dependencies = [
++ "bitflags 1.3.2",
++ "libc",
++ "objc2-audio-toolbox",
++ "objc2-core-audio",
++ "objc2-core-audio-types",
++ "objc2-core-foundation",
++]
++
+ [[package]]
+ name = "cosmic-text"
+ version = "0.19.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "be17b688510d934ce13f48a2beba700e11583e281e0fda99c22bb256a14eda73"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "fontdb",
+  "harfrust 0.5.2",
+  "linebender_resource_handle",
+@@ -976,6 +1034,32 @@ dependencies = [
+  "unicode-segmentation",
+ ]
+ 
++[[package]]
++name = "cpal"
++version = "0.16.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "cbd307f43cc2a697e2d1f8bc7a1d824b5269e052209e28883e5bc04d095aaa3f"
++dependencies = [
++ "alsa",
++ "coreaudio-rs",
++ "dasp_sample",
++ "jni",
++ "js-sys",
++ "libc",
++ "mach2 0.4.3",
++ "ndk",
++ "ndk-context",
++ "num-derive",
++ "num-traits",
++ "objc2-audio-toolbox",
++ "objc2-core-audio",
++ "objc2-core-audio-types",
++ "wasm-bindgen",
++ "wasm-bindgen-futures",
++ "web-sys",
++ "windows 0.54.0",
++]
++
+ [[package]]
+ name = "cpubits"
+ version = "0.1.1"
+@@ -1109,6 +1193,12 @@ version = "1.2.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f27ae1dd37df86211c42e150270f82743308803d90a6f6e6651cd730d5e1732f"
+ 
++[[package]]
++name = "dasp_sample"
++version = "0.11.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0c87e182de0887fd5361989c677c4e8f5000cd9491d6d563161a8f3a5519fc7f"
++
+ [[package]]
+ name = "data-url"
+ version = "0.3.2"
+@@ -1182,7 +1272,7 @@ version = "0.3.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "1e0e367e4e7da84520dedcac1901e4da967309406d1e51017ae1abfb97adbd38"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "objc2 0.6.5",
+ ]
+@@ -1203,7 +1293,7 @@ dependencies = [
+  "smithay-client-toolkit",
+  "thiserror 2.0.21",
+  "widestring",
+- "windows",
++ "windows 0.62.2",
+  "xcb",
+ ]
+ 
+@@ -1902,7 +1992,7 @@ dependencies = [
+  "log",
+  "presser",
+  "thiserror 2.0.21",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -1915,7 +2005,7 @@ dependencies = [
+  "async-channel",
+  "async-task",
+  "backtrace",
+- "bitflags",
++ "bitflags 2.13.2",
+  "blocking",
+  "derive_more",
+  "env_logger",
+@@ -1971,7 +2061,7 @@ dependencies = [
+  "uuid",
+  "waker-fn",
+  "web-time",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -1994,7 +2084,7 @@ dependencies = [
+  "criterion",
+  "libc",
+  "perf-event2",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -2058,7 +2148,7 @@ dependencies = [
+  "gpui_util",
+  "libc",
+  "log",
+- "mach2",
++ "mach2 0.8.1",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-text",
+@@ -2233,8 +2323,8 @@ dependencies = [
+  "unicode-properties",
+  "unicode-segmentation",
+  "uuid",
+- "windows",
+- "windows-core",
++ "windows 0.62.2",
++ "windows-core 0.62.2",
+  "windows-numerics",
+  "windows-registry",
+ ]
+@@ -2260,7 +2350,7 @@ dependencies = [
+  "itertools 0.14.0",
+  "log",
+  "rustc-hash 2.1.5",
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -2377,7 +2467,7 @@ version = "0.5.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9da2e5ae821f6e96664977bf974d6d6a2d6682f9ccee23e62ec1d134246845f9"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "core_maths",
+  "read-fonts 0.37.0",
+@@ -2390,7 +2480,7 @@ version = "0.16.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d29463af2039b1bd7ccf60cb9f11fafbfe14b18ab6fb1790dab57aba456e155f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "read-fonts 0.47.0",
+  "smallvec",
+@@ -2833,6 +2923,22 @@ dependencies = [
+  "jiff-tzdb",
+ ]
+ 
++[[package]]
++name = "jni"
++version = "0.21.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "1a87aa2bb7d2af34197c04845522473242e1aa17c12f4935d5856491a7fb8c97"
++dependencies = [
++ "cesu8",
++ "cfg-if",
++ "combine",
++ "jni-sys 0.3.1",
++ "log",
++ "thiserror 1.0.69",
++ "walkdir",
++ "windows-sys 0.45.0",
++]
++
+ [[package]]
+ name = "jni-sys"
+ version = "0.3.1"
+@@ -3007,6 +3113,7 @@ version = "0.1.0"
+ dependencies = [
+  "anyhow",
+  "clipboard-win",
++ "cpal",
+  "display-info",
+  "futures",
+  "gpui",
+@@ -3028,7 +3135,7 @@ dependencies = [
+  "tiny-skia-path",
+  "wayland-client",
+  "wayland-protocols",
+- "windows",
++ "windows 0.62.2",
+  "winsafe",
+  "x11rb",
+  "zbus 5.19.0",
+@@ -3050,7 +3157,7 @@ dependencies = [
+ name = "loom_win32_shell"
+ version = "0.1.0"
+ dependencies = [
+- "windows",
++ "windows 0.62.2",
+ ]
+ 
+ [[package]]
+@@ -3088,6 +3195,15 @@ dependencies = [
+  "uuid",
+ ]
+ 
++[[package]]
++name = "mach2"
++version = "0.4.3"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d640282b302c0bb0a2a8e0233ead9035e3bed871f0b7e81fe4a1ec829765db44"
++dependencies = [
++ "libc",
++]
++
+ [[package]]
+ name = "mach2"
+ version = "0.8.1"
+@@ -3215,7 +3331,7 @@ checksum = "17ba9a16a6cd50901d4f029de1ad351bd014bcc23d883c66f1911b0f27b7f508"
+ dependencies = [
+  "arrayvec",
+  "bit-set",
+- "bitflags",
++ "bitflags 2.13.2",
+  "cfg-if",
+  "cfg_aliases",
+  "codespan-reporting",
+@@ -3245,6 +3361,26 @@ dependencies = [
+  "rustc-hash 1.1.0",
+ ]
+ 
++[[package]]
++name = "ndk"
++version = "0.9.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c3f42e7bbe13d351b6bead8286a43aac9534b82bd3cc43e47037f012ebfd62d4"
++dependencies = [
++ "bitflags 2.13.2",
++ "jni-sys 0.3.1",
++ "log",
++ "ndk-sys",
++ "num_enum",
++ "thiserror 1.0.69",
++]
++
++[[package]]
++name = "ndk-context"
++version = "0.1.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "27b02d87554356db9e9a873add8782d4ea6e3e58ea071a9adb9a2e8ddb884a8b"
++
+ [[package]]
+ name = "ndk-sys"
+ version = "0.6.0+11769913"
+@@ -3324,6 +3460,17 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "521739c6d2bac4aa25192232afe6841231376b2b26d4d9fae5ecf8ca5772e441"
+ 
++[[package]]
++name = "num-derive"
++version = "0.4.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "ed3955f1a9c7c0c15e092f9c887db08b1fc683305fdf6eb6684f22555355e202"
++dependencies = [
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
+ [[package]]
+ name = "num-integer"
+ version = "0.1.47"
+@@ -3374,6 +3521,28 @@ dependencies = [
+  "libc",
+ ]
+ 
++[[package]]
++name = "num_enum"
++version = "0.7.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5d0bca838442ec211fa11de3a8b0e0e8f3a4522575b5c4c06ed722e005036f26"
++dependencies = [
++ "num_enum_derive",
++ "rustversion",
++]
++
++[[package]]
++name = "num_enum_derive"
++version = "0.7.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "680998035259dcfcafe653688bf2aa6d3e2dc05e98be6ab46afb089dc84f1df8"
++dependencies = [
++ "proc-macro-crate",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
+ [[package]]
+ name = "objc-sys"
+ version = "0.3.5"
+@@ -3405,7 +3574,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e4e89ad9e3d7d297152b17d39ed92cd50ca8063a89a9fa569046d41568891eff"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "libc",
+  "objc2 0.5.3",
+@@ -3421,7 +3590,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d49e936b501e5c5bf01fda3a9452ff86dc3ea98ad5f283e1455153142d97518c"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "libc",
+  "objc2 0.6.5",
+@@ -3437,24 +3606,61 @@ dependencies = [
+  "objc2-uniform-type-identifiers",
+ ]
+ 
++[[package]]
++name = "objc2-audio-toolbox"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "6948501a91121d6399b79abaa33a8aa4ea7857fe019f341b8c23ad6e81b79b08"
++dependencies = [
++ "bitflags 2.13.2",
++ "libc",
++ "objc2 0.6.5",
++ "objc2-core-audio",
++ "objc2-core-audio-types",
++ "objc2-core-foundation",
++ "objc2-foundation 0.3.2",
++]
++
+ [[package]]
+ name = "objc2-cloud-kit"
+ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "73ad74d880bb43877038da939b7427bba67e9dd42004a18b809ba7d87cee241c"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-foundation 0.3.2",
+ ]
+ 
++[[package]]
++name = "objc2-core-audio"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e1eebcea8b0dbff5f7c8504f3107c68fc061a3eb44932051c8cf8a68d969c3b2"
++dependencies = [
++ "dispatch2",
++ "objc2 0.6.5",
++ "objc2-core-audio-types",
++ "objc2-core-foundation",
++]
++
++[[package]]
++name = "objc2-core-audio-types"
++version = "0.3.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5a89f2ec274a0cf4a32642b2991e8b351a404d290da87bb6a9a9d8632490bd1c"
++dependencies = [
++ "bitflags 2.13.2",
++ "objc2 0.6.5",
++]
++
+ [[package]]
+ name = "objc2-core-data"
+ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "617fbf49e071c178c0b24c080767db52958f716d9eabdf0890523aeae54773ef"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "objc2 0.5.3",
+  "objc2-foundation 0.2.2",
+@@ -3466,7 +3672,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0b402a653efbb5e82ce4df10683b6b28027616a2715e90009947d50b8dd298fa"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-foundation 0.3.2",
+ ]
+@@ -3477,7 +3683,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2a180dd8642fa45cdb7dd721cd4c11b1cadd4929ce112ebd8b9f5803cc79d536"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "dispatch2",
+  "libc",
+@@ -3490,7 +3696,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e022c9d066895efa1345f8e33e584b9f958da2fd4cd116792e15e07e4720a807"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "dispatch2",
+  "libc",
+@@ -3528,7 +3734,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0cde0dfb48d25d2b4862161a4d5fcc0e3c24367869ad306b0c9ec0073bfed92d"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+@@ -3540,7 +3746,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d425caf1df73233f29fd8a5c3e5edbc30d2d4307870f802d18f00d83dc5141a6"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+@@ -3560,7 +3766,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0ee638a5da3799329310ad4cfa62fbf045d5f56e3ef5ba4149e7452dcf89d5a8"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "libc",
+  "objc2 0.5.3",
+@@ -3572,7 +3778,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e3e0adef53c21f888deb4fa59fc59f7eb17404926ee8a6f59f5df0fd7f9f3272"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "libc",
+  "objc2 0.6.5",
+@@ -3585,7 +3791,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "180788110936d59bab6bd83b6060ffdfffb3b922ba1396b312ae795e1de9d81d"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+ ]
+@@ -3596,7 +3802,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "dd0cba1276f6023976a406a14ffa85e1fdd19df6b0f737b063b95f6c8c7aadd6"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "objc2 0.5.3",
+  "objc2-foundation 0.2.2",
+@@ -3608,7 +3814,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a0125f776a10d00af4152d74616409f0d4a2053a6f57fa5b7d6aa2854ac04794"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "dispatch2",
+  "objc2 0.6.5",
+@@ -3622,7 +3828,7 @@ version = "0.2.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e42bee7bff906b14b167da2bac5efe6b6a07e6f7c0a21a7308d40c960242dc7a"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.5.1",
+  "objc2 0.5.3",
+  "objc2-foundation 0.2.2",
+@@ -3635,7 +3841,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "96c1358452b371bf9f104e21ec536d37a650eb10f7ee379fff67d2e08d537f1f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+  "objc2-core-graphics",
+@@ -3658,7 +3864,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d87d638e33c06f577498cbcc50491496a3ed4246998a7fbba7ccb98b1e7eab22"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "objc2 0.6.5",
+  "objc2-core-foundation",
+@@ -3682,7 +3888,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9df9128cbbfef73cda168416ccf7f837b62737d748333bfe9ab71c245d76613e"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "objc2 0.6.5",
+  "objc2-foundation 0.3.2",
+@@ -3896,7 +4102,7 @@ version = "0.1.8"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "575828d9d7d205188048eb1508560607a03d21eafdbba47b8cade1736c1c28e1"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "c-enum",
+  "perf-event-open-sys2",
+ ]
+@@ -3917,7 +4123,7 @@ version = "0.7.4"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0939b8fad77dfaeb29ebbd35faaeaadbf833167f30975f1b8993bbba09ea0a0f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "c-enum",
+  "libc",
+  "memmap2",
+@@ -4051,7 +4257,7 @@ version = "0.18.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "60769b8b31b2a9f263dae2776c37b1b28ae246943cf719eb6946a1db05128a61"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "crc32fast",
+  "fdeflate",
+  "flate2",
+@@ -4210,7 +4416,7 @@ checksum = "b8530004ccb15eae51c7e40009fbe317f341f804db54dc033eec1c50be28cfa0"
+ dependencies = [
+  "bit-set",
+  "bit-vec",
+- "bitflags",
++ "bitflags 2.13.2",
+  "chacha20",
+  "core_detect",
+  "num-traits",
+@@ -4448,7 +4654,7 @@ version = "0.5.18"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "ed2bf2547551a7053d6fdfafda3f938979645c44812fbfcda098faae3f1a362d"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -4457,7 +4663,7 @@ version = "0.9.5"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "580c875845b41ecb1564ad1ae4703044cef774145e3d7a94dc2b3fa7c97868fd"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -4591,7 +4797,7 @@ version = "1.1.6"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e5e76742e5294153d4dde1207dbec5bdd81eef6fabdc0d2118babadabfd858aa"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "errno",
+  "libc",
+  "linux-raw-sys",
+@@ -4918,7 +5124,7 @@ version = "0.20.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0512da38f5e2b31201a93524adb8d3136276fa4fe4aafab4e1f727a82b534cc0"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "cursor-icon",
+  "libc",
+  "log",
+@@ -4980,7 +5186,7 @@ version = "0.4.0+sdk-1.4.341.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "d9571ea910ebd84c86af4b3ed27f9dbdc6ad06f17c5f96146b2b671e2976744f"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -5159,7 +5365,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "f37a6c354fd28fc9e322ed9bd47e3959576dad28c9d58ea1cf888cce1c7ccb36"
+ dependencies = [
+  "thiserror 2.0.21",
+- "windows",
++ "windows 0.62.2",
+  "windows-version",
+ ]
+ 
+@@ -5742,7 +5948,7 @@ version = "0.31.15"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e3c36a0f861ad76d0901f2800b46321410d9f73f2ea88aac0650d86c32688073"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "rustix",
+  "wayland-backend",
+  "wayland-scanner",
+@@ -5754,7 +5960,7 @@ version = "0.3.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "625c5029dbd43d25e6aa9615e88b829a5cad13b2819c4ae129fdbb7c31ab4c7e"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "cursor-icon",
+  "wayland-backend",
+ ]
+@@ -5776,7 +5982,7 @@ version = "0.32.13"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "23d0c813de3daa2ed6520af85a3bd49b0e722a3078506899aa9686fea58dc4b6"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-scanner",
+@@ -5788,7 +5994,7 @@ version = "20250721.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "40a1f863128dcaaec790d7b4b396cc9b9a7a079e878e18c47e6c2d2c5a8dcbb1"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5801,7 +6007,7 @@ version = "0.3.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6e9567599ef23e09b8dad6e429e5738d4509dfc46b3b21f32841a304d16b29c8"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5814,7 +6020,7 @@ version = "0.3.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "2b6d8cf1eb2c1c31ed1f5643c88a6e53538129d4af80030c8cabd1f9fa884d91"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5827,7 +6033,7 @@ version = "0.3.12"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "eb04e52f7836d7c7976c78ca0250d61e33873c34156a2a1fc9474828ec268234"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "wayland-backend",
+  "wayland-client",
+  "wayland-protocols",
+@@ -5890,7 +6096,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "317ad7329421c30fe5a69a906f730dc07af8a20df6341d9289fcff9af7a9b4cf"
+ dependencies = [
+  "arrayvec",
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "cfg-if",
+  "cfg_aliases",
+@@ -5922,7 +6128,7 @@ dependencies = [
+  "arrayvec",
+  "bit-set",
+  "bit-vec",
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "cfg_aliases",
+  "document-features",
+@@ -6004,7 +6210,7 @@ dependencies = [
+  "arrayvec",
+  "ash",
+  "bit-set",
+- "bitflags",
++ "bitflags 2.13.2",
+  "block2 0.6.2",
+  "bytemuck",
+  "cfg-if",
+@@ -6043,9 +6249,9 @@ dependencies = [
+  "wgpu-naga-bridge",
+  "wgpu-sync",
+  "wgpu-types",
+- "windows",
+- "windows-core",
+- "windows-result",
++ "windows 0.62.2",
++ "windows-core 0.62.2",
++ "windows-result 0.4.1",
+ ]
+ 
+ [[package]]
+@@ -6078,7 +6284,7 @@ version = "31.0.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "0862eb6089dfbf04cf0a669346e700bd80299dba6c523c648b0d3fa57b155878"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "bytemuck",
+  "js-sys",
+  "log",
+@@ -6135,6 +6341,16 @@ version = "0.4.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "712e227841d057c1ee1cd2fb22fa7e5a5461ae8e48fa2ca79ec42cfc1931183f"
+ 
++[[package]]
++name = "windows"
++version = "0.54.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9252e5725dbed82865af151df558e754e4a3c2c30818359eb17465f1346a1b49"
++dependencies = [
++ "windows-core 0.54.0",
++ "windows-targets 0.52.6",
++]
++
+ [[package]]
+ name = "windows"
+ version = "0.62.2"
+@@ -6142,7 +6358,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "527fadee13e0c05939a6a05d5bd6eec6cd2e3dbd648b9f8e447c6518133d8580"
+ dependencies = [
+  "windows-collections",
+- "windows-core",
++ "windows-core 0.62.2",
+  "windows-future",
+  "windows-numerics",
+ ]
+@@ -6153,7 +6369,17 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "23b2d95af1a8a14a3c7367e1ed4fc9c20e0a26e79551b1454d72583c97cc6610"
+ dependencies = [
+- "windows-core",
++ "windows-core 0.62.2",
++]
++
++[[package]]
++name = "windows-core"
++version = "0.54.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "12661b9c89351d684a50a8a643ce5f608e20243b9fb84687800163429f161d65"
++dependencies = [
++ "windows-result 0.1.2",
++ "windows-targets 0.52.6",
+ ]
+ 
+ [[package]]
+@@ -6165,7 +6391,7 @@ dependencies = [
+  "windows-implement",
+  "windows-interface",
+  "windows-link 0.2.1",
+- "windows-result",
++ "windows-result 0.4.1",
+  "windows-strings",
+ ]
+ 
+@@ -6175,7 +6401,7 @@ version = "0.3.2"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "e1d6f90251fe18a279739e78025bd6ddc52a7e22f921070ccdc67dde84c605cb"
+ dependencies = [
+- "windows-core",
++ "windows-core 0.62.2",
+  "windows-link 0.2.1",
+  "windows-threading",
+ ]
+@@ -6220,7 +6446,7 @@ version = "0.3.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "6e2e40844ac143cdb44aead537bbf727de9b044e107a0f1220392177d15b0f26"
+ dependencies = [
+- "windows-core",
++ "windows-core 0.62.2",
+  "windows-link 0.2.1",
+ ]
+ 
+@@ -6231,10 +6457,19 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "02752bf7fbdcce7f2a27a742f798510f3e5ad88dbe84871e5168e2120c3d5720"
+ dependencies = [
+  "windows-link 0.2.1",
+- "windows-result",
++ "windows-result 0.4.1",
+  "windows-strings",
+ ]
+ 
++[[package]]
++name = "windows-result"
++version = "0.1.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5e383302e8ec8515204254685643de10811af0ed97ea37210dc26fb0032647f8"
++dependencies = [
++ "windows-targets 0.52.6",
++]
++
+ [[package]]
+ name = "windows-result"
+ version = "0.4.1"
+@@ -6253,6 +6488,15 @@ dependencies = [
+  "windows-link 0.2.1",
+ ]
+ 
++[[package]]
++name = "windows-sys"
++version = "0.45.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "75283be5efb2831d37ea142365f009c02ec203cd29a3ebecbc093d52315b66d0"
++dependencies = [
++ "windows-targets 0.42.2",
++]
++
+ [[package]]
+ name = "windows-sys"
+ version = "0.61.2"
+@@ -6271,6 +6515,37 @@ dependencies = [
+  "windows-link 0.101.0",
+ ]
+ 
++[[package]]
++name = "windows-targets"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8e5180c00cd44c9b1c88adb3693291f1cd93605ded80c250a75d472756b4d071"
++dependencies = [
++ "windows_aarch64_gnullvm 0.42.2",
++ "windows_aarch64_msvc 0.42.2",
++ "windows_i686_gnu 0.42.2",
++ "windows_i686_msvc 0.42.2",
++ "windows_x86_64_gnu 0.42.2",
++ "windows_x86_64_gnullvm 0.42.2",
++ "windows_x86_64_msvc 0.42.2",
++]
++
++[[package]]
++name = "windows-targets"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9b724f72796e036ab90c1021d4780d4d3d648aca59e491e6b98e725b84e99973"
++dependencies = [
++ "windows_aarch64_gnullvm 0.52.6",
++ "windows_aarch64_msvc 0.52.6",
++ "windows_i686_gnu 0.52.6",
++ "windows_i686_gnullvm",
++ "windows_i686_msvc 0.52.6",
++ "windows_x86_64_gnu 0.52.6",
++ "windows_x86_64_gnullvm 0.52.6",
++ "windows_x86_64_msvc 0.52.6",
++]
++
+ [[package]]
+ name = "windows-threading"
+ version = "0.2.1"
+@@ -6289,6 +6564,96 @@ dependencies = [
+  "windows-link 0.2.1",
+ ]
+ 
++[[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "597a5118570b68bc08d8d59125332c54f1ba9d9adeedeef5b99b02ba2b0698f8"
++
++[[package]]
++name = "windows_aarch64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "32a4622180e7a0ec044bb555404c800bc9fd9ec262ec147edd5989ccd0c02cd3"
++
++[[package]]
++name = "windows_aarch64_msvc"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "e08e8864a60f06ef0d0ff4ba04124db8b0fb3be5776a5cd47641e942e58c4d43"
++
++[[package]]
++name = "windows_aarch64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "09ec2a7bb152e2252b53fa7803150007879548bc709c039df7627cabbd05d469"
++
++[[package]]
++name = "windows_i686_gnu"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "c61d927d8da41da96a81f029489353e68739737d3beca43145c8afec9a31a84f"
++
++[[package]]
++name = "windows_i686_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8e9b5ad5ab802e97eb8e295ac6720e509ee4c243f69d781394014ebfe8bbfa0b"
++
++[[package]]
++name = "windows_i686_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "0eee52d38c090b3caa76c563b86c3a4bd71ef1a819287c19d586d7334ae8ed66"
++
++[[package]]
++name = "windows_i686_msvc"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "44d840b6ec649f480a41c8d80f9c65108b92d89345dd94027bfe06ac444d1060"
++
++[[package]]
++name = "windows_i686_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "240948bc05c5e7c6dabba28bf89d89ffce3e303022809e73deaefe4f6ec56c66"
++
++[[package]]
++name = "windows_x86_64_gnu"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "8de912b8b8feb55c064867cf047dda097f92d51efad5b491dfb98f6bbb70cb36"
++
++[[package]]
++name = "windows_x86_64_gnu"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "147a5c80aabfbf0c7d901cb5895d1de30ef2907eb21fbbab29ca94c5b08b1a78"
++
++[[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "26d41b46a36d453748aedef1486d5c7a85db22e56aff34643984ea85514e94a3"
++
++[[package]]
++name = "windows_x86_64_gnullvm"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "24d5b23dc417412679681396f2b49f3de8c1473deb516bd34410872eff51ed0d"
++
++[[package]]
++name = "windows_x86_64_msvc"
++version = "0.42.2"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "9aec5da331524158c6d1a4ac0ab1541149c0b9505fde06423b02f5ef0106b9f0"
++
++[[package]]
++name = "windows_x86_64_msvc"
++version = "0.52.6"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "589f6da84c646204747d1270a2a5661ea66ed1cced2631d546fdfb155959f9ec"
++
+ [[package]]
+ name = "winnow"
+ version = "0.7.15"
+@@ -6387,7 +6752,7 @@ version = "1.7.1"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "a6c2ad15e0e922856ee89afe862b8992334bbe7953adad56cd1199358cb30566"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "libc",
+  "quick-xml",
+ ]
+@@ -6411,7 +6776,7 @@ name = "xim-parser"
+ version = "0.2.1"
+ source = "git+https://github.com/zed-industries/xim-rs.git?rev=16f35a2c881b815a2b6cdfd6687988e84f8447d8#16f35a2c881b815a2b6cdfd6687988e84f8447d8"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+ ]
+ 
+ [[package]]
+@@ -6525,7 +6890,7 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "9aefdaeb64fd23280fd64bb0a13426ee68489806517c05b2702156b0c7199882"
+ dependencies = [
+  "async-trait",
+- "bitflags",
++ "bitflags 2.13.2",
+  "endi",
+  "futures-core",
+  "hex",
+@@ -6648,7 +7013,7 @@ name = "zed-font-kit"
+ version = "0.14.1-zed"
+ source = "git+https://github.com/zed-industries/font-kit?rev=94b0f28166665e8fd2f53ff6d268a14955c82269#94b0f28166665e8fd2f53ff6d268a14955c82269"
+ dependencies = [
+- "bitflags",
++ "bitflags 2.13.2",
+  "byteorder",
+  "core-foundation",
+  "core-graphics",
+diff --git a/Devkit/gpui/Cargo.toml b/Devkit/gpui/Cargo.toml
+index ed68044..48ea581 100644
+--- a/Devkit/gpui/Cargo.toml
++++ b/Devkit/gpui/Cargo.toml
+@@ -5,7 +5,7 @@ edition = "2024"
+ publish = false
+ 
+ [features]
+-desktop = ["dep:clipboard-win", "dep:display-info", "dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:image", "dep:log", "dep:loom_media", "dep:serde", "dep:wayland-client", "dep:wayland-protocols", "dep:windows", "dep:winsafe", "dep:x11rb", "dep:zbus"]
++desktop = ["dep:clipboard-win", "dep:cpal", "dep:display-info", "dep:futures", "dep:gpui_platform", "dep:icu_segmenter", "dep:image", "dep:log", "dep:loom_media", "dep:serde", "dep:wayland-client", "dep:wayland-protocols", "dep:windows", "dep:winsafe", "dep:x11rb", "dep:zbus"]
+ demo = []
+ capture = ["desktop", "dep:image", "gpui/test-support", "gpui_platform/headless-renderer", "gpui_platform/test-support", "gpui_platform/text-system"]
+ 
+@@ -18,6 +18,9 @@ image = { version = "0.25", default-features = false, features = ["ico", "png"],
+ loom_media = { path = "../media", optional = true }
+ safer-ffi = { version = "0.1", default-features = false, features = ["std"] }
+ 
++[target.'cfg(any(target_os = "linux", target_os = "windows"))'.dependencies]
++cpal = { version = "0.16", optional = true }
++
+ [target.'cfg(target_os = "linux")'.dependencies]
+ serde = { version = "1", optional = true }
+ wayland-client = { version = "0.31", optional = true }
+diff --git a/Devkit/gpui/src/desktop/audio.rs b/Devkit/gpui/src/desktop/audio.rs
+new file mode 100644
+index 0000000..3d80476
+--- /dev/null
++++ b/Devkit/gpui/src/desktop/audio.rs
+@@ -0,0 +1,233 @@
++use cpal::{
++    FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
++    traits::{DeviceTrait, HostTrait, StreamTrait},
++};
++use safer_ffi::prelude::*;
++use std::{
++    collections::VecDeque,
++    sync::{
++        Arc, Condvar, Mutex, MutexGuard, PoisonError,
++        atomic::{AtomicU32, Ordering},
++    },
++    thread,
++    time::{Duration, Instant},
++};
++
++const RATE: u32 = 48_000;
++const BLOCK: usize = 480;
++const QUEUED: usize = BLOCK * 4;
++const STALLED: Duration = Duration::from_millis(250);
++const LONGEST_RETRY: u64 = 8;
++
++type Fill = extern "C" fn(u32);
++type Lost = extern "C" fn();
++
++#[derive(Default)]
++struct Queue {
++    samples: VecDeque<f32>,
++    fraction: f64,
++    consumed: Option<Instant>,
++    running: bool,
++    failed: bool,
++}
++
++impl Queue {
++    fn write<T: SizedSample + FromSample<f32>>(&mut self, output: &mut [T], channels: usize, step: f64) {
++        self.consumed = Some(Instant::now());
++        for frame in output.chunks_mut(channels) {
++            let mut sides = [0.; 2];
++            if self.running && self.samples.len() >= 4 {
++                for (side, value) in sides.iter_mut().enumerate() {
++                    let (from, to) = (self.samples[side], self.samples[side + 2]);
++                    *value = from + (to - from) * self.fraction as f32;
++                }
++                self.fraction += step;
++                let whole = (self.fraction as usize).min(self.samples.len() / 2);
++                self.fraction = self.fraction.fract();
++                self.samples.drain(..whole * 2);
++            }
++            if channels == 1 {
++                frame.fill(T::from_sample((sides[0] + sides[1]) / 2.));
++                continue;
++            }
++            for (channel, value) in frame.iter_mut().enumerate() {
++                *value = T::from_sample(sides.get(channel).copied().unwrap_or(0.));
++            }
++        }
++    }
++}
++
++struct Output {
++    queue: Mutex<Queue>,
++    changed: Condvar,
++}
++
++static OUTPUT: Mutex<Option<Arc<Output>>> = Mutex::new(None);
++static FAILURES: AtomicU32 = AtomicU32::new(0);
++
++fn retry_delay(failures: u32) -> Duration {
++    Duration::from_secs((1 << failures.min(3)).min(LONGEST_RETRY))
++}
++
++fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
++    value.lock().unwrap_or_else(PoisonError::into_inner)
++}
++
++impl Output {
++    fn change(&self, body: impl FnOnce(&mut Queue)) {
++        body(&mut lock(&self.queue));
++        self.changed.notify_all();
++    }
++}
++
++fn build<T: SizedSample + FromSample<f32>>(device: &cpal::Device, config: &StreamConfig, output: &Arc<Output>) -> Option<Stream> {
++    let (channels, step) = (usize::from(config.channels), f64::from(RATE) / f64::from(config.sample_rate.0));
++    let (player, failed) = (output.clone(), output.clone());
++    let write = move |samples: &mut [T], _: &cpal::OutputCallbackInfo| player.change(|queue| queue.write(samples, channels, step));
++    let lost = move |_| failed.change(|queue| queue.failed = true);
++    device.build_output_stream(config, write, lost, None).ok()
++}
++
++fn open(output: &Arc<Output>) -> Option<Stream> {
++    let device = cpal::default_host().default_output_device()?;
++    let supported = device.default_output_config().ok()?;
++    let (format, config) = (supported.sample_format(), supported.config());
++    let stream = match format {
++        SampleFormat::F32 => build::<f32>(&device, &config, output),
++        SampleFormat::I16 => build::<i16>(&device, &config, output),
++        SampleFormat::U16 => build::<u16>(&device, &config, output),
++        SampleFormat::I32 => build::<i32>(&device, &config, output),
++        SampleFormat::U8 => build::<u8>(&device, &config, output),
++        _ => None,
++    }?;
++    stream.play().ok()?;
++    Some(stream)
++}
++
++fn play(output: &Arc<Output>, fill: Fill, lost: Lost) {
++    let stream = open(output);
++    if stream.is_some() {
++        FAILURES.store(0, Ordering::Relaxed);
++    } else {
++        thread::sleep(retry_delay(FAILURES.fetch_add(1, Ordering::Relaxed)));
++    }
++    let mut paused = false;
++    while let Some(stream) = &stream {
++        let mut queue = lock(&output.queue);
++        while !queue.failed && (if queue.running { queue.samples.len() >= QUEUED * 2 } else { paused }) {
++            queue = output.changed.wait(queue).unwrap_or_else(PoisonError::into_inner);
++        }
++        let (failed, running) = (queue.failed, queue.running);
++        drop(queue);
++        if failed {
++            break;
++        }
++        if running == paused {
++            let changed = if running { stream.play().is_ok() } else { stream.pause().is_ok() };
++            if running && !changed {
++                break;
++            }
++            paused = !running;
++        }
++        if running {
++            fill(BLOCK as u32);
++        }
++    }
++    let mut current = lock(&OUTPUT);
++    if current.as_ref().is_some_and(|current| Arc::ptr_eq(current, output)) {
++        *current = None;
++        drop(current);
++        lost();
++    }
++}
++
++#[ffi_export]
++pub fn loom_audio_start(fill: Fill, lost: Lost) -> bool {
++    let mut current = lock(&OUTPUT);
++    if let Some(output) = current.as_ref() {
++        output.change(|queue| queue.running = true);
++        return true;
++    }
++    let output = Arc::new(Output { queue: Mutex::new(Queue { running: true, ..Default::default() }), changed: Condvar::new() });
++    let shared = output.clone();
++    let started = thread::Builder::new().name("loom-audio".into()).spawn(move || play(&shared, fill, lost)).is_ok();
++    if started {
++        *current = Some(output);
++    }
++    started
++}
++
++#[ffi_export]
++pub fn loom_audio_push(samples: c_slice::Ref<'_, f32>) {
++    if let Some(output) = lock(&OUTPUT).as_ref() {
++        output.change(|queue| {
++            if queue.running && queue.samples.len() + samples.len() <= QUEUED * 4 {
++                queue.samples.extend(samples.iter());
++            }
++        });
++    }
++}
++
++#[ffi_export]
++pub fn loom_audio_pause() {
++    if let Some(output) = lock(&OUTPUT).as_ref() {
++        output.change(|queue| {
++            queue.running = false;
++            queue.samples.clear();
++        });
++    }
++}
++
++#[ffi_export]
++pub fn loom_audio_playing() -> bool {
++    let current = lock(&OUTPUT);
++    let Some(output) = current.as_ref() else { return false };
++    let queue = lock(&output.queue);
++    queue.running && !queue.failed && queue.consumed.is_some_and(|at| at.elapsed() < STALLED)
++}
++
++#[cfg(test)]
++mod tests {
++    use super::*;
++
++    fn queue(samples: impl IntoIterator<Item = f32>) -> Queue {
++        Queue { samples: samples.into_iter().collect(), running: true, ..Default::default() }
++    }
++
++    #[test]
++    fn stereo_reaches_the_first_two_channels() {
++        let mut output = [9f32; 8];
++        queue([0.1, 0.2, 0.3, 0.4, 0.5, 0.6]).write(&mut output, 4, 1.);
++        assert_eq!(output, [0.1, 0.2, 0., 0., 0.3, 0.4, 0., 0.]);
++    }
++
++    #[test]
++    fn one_channel_gets_both_sides() {
++        let mut output = [9f32; 2];
++        queue([0.2, 0.4, 0.6, 0.8, 0., 0.]).write(&mut output, 1, 1.);
++        assert!((output[0] - 0.3).abs() < 1e-6 && (output[1] - 0.7).abs() < 1e-6);
++    }
++
++    #[test]
++    fn another_rate_interpolates() {
++        let mut output = [9f32; 6];
++        queue([0., 0., 1., 1., 2., 2.]).write(&mut output, 2, 0.5);
++        assert_eq!(output, [0., 0., 0.5, 0.5, 1., 1.]);
++    }
++
++    #[test]
++    fn a_missing_device_is_tried_less_and_less_often() {
++        assert_eq!([0, 1, 2, 3, 40].map(|failures| retry_delay(failures).as_secs()), [1, 2, 4, 8, 8]);
++    }
++
++    #[test]
++    fn an_empty_or_paused_queue_is_silent() {
++        let mut output = [9f32; 4];
++        queue([]).write(&mut output, 2, 1.);
++        assert_eq!(output, [0.; 4]);
++        let mut paused = queue([1.; 8]);
++        paused.running = false;
++        paused.write(&mut output, 2, 1.);
++        assert_eq!((output, paused.samples.len()), ([0.; 4], 8));
++    }
++}
+diff --git a/Devkit/gpui/src/desktop/mod.rs b/Devkit/gpui/src/desktop/mod.rs
+index 56a960d..5b1028f 100644
+--- a/Devkit/gpui/src/desktop/mod.rs
++++ b/Devkit/gpui/src/desktop/mod.rs
+@@ -1,4 +1,6 @@
+ mod access;
++#[cfg(any(target_os = "linux", target_os = "windows"))]
++mod audio;
+ #[cfg(target_os = "windows")]
+ mod clipboard;
+ #[cfg(target_os = "windows")]
+diff --git a/Package.swift b/Package.swift
+index 09d9ca4..cd27f4b 100644
+--- a/Package.swift
++++ b/Package.swift
+@@ -94,6 +94,7 @@ let package = Package(
+         .testTarget(name: "LoomGLTFTests", dependencies: ["LoomGLTF", "LoomModelPayload", "Loom3D"]),
+         .executableTarget(name: "loomaudiobench", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomUI"]),
+         .testTarget(name: "LoomAudioPayloadTests", dependencies: ["LoomAudioPayload"]),
++        .testTarget(name: "LoomAudioMixerTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler"]),
+         .testTarget(name: "LoomAudioTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler", "LoomUI"]),
+         .testTarget(name: "Loom3DPhysicsTests", dependencies: ["Loom3DPhysics", "LoomSIMD"]),
+         .testTarget(name: "LoomAssetTests", dependencies: ["LoomAssetCore", "LoomAssetServer", "LoomAssetClient", "LoomAssetWire", "LoomPayloadTransport", "LoomCMSVerifierServer"]),
+@@ -121,9 +122,10 @@ if portableOnly {
+ package.targets = package.targets.filter { portableTargets.contains($0.name) || $0.name == "LoomUIPortableTests" || $0.name == "LoomToolsPortableTests" }
+     package.targets.append(.target(name: "LoomUI", dependencies: ["LoomCore", "LoomCoreAnimation", "LoomGeometry", "LoomLayoutPlans"], path: "Sources/LoomUI/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
+     package.targets.append(.target(name: "LoomTools", dependencies: ["LoomCore", "LoomCompiler"], path: "Sources/LoomTools/Portable"))
+-    package.targets.append(.target(name: "LoomAudio", dependencies: ["LoomSIMD", "LoomCore", "LoomAudioPayload"], path: "Sources/LoomAudio/Portable"))
++    package.targets.append(.target(name: "LoomAudio", dependencies: ["LoomSIMD", "LoomCore", "LoomUI", "LoomAudioPayload"], path: "Sources/LoomAudio/Portable", swiftSettings: [.define("LOOM_PORTABLE")]))
++    package.targets.append(.testTarget(name: "LoomAudioMixerTests", dependencies: ["LoomAudio", "LoomAudioPayload", "LoomCore", "LoomCompiler"]))
+     package.targets.append(.testTarget(name: "LoomTests", dependencies: ["LoomCoreAnimation", "LoomCore", "LoomCompiler", "LoomGeometry", "LoomGame", "LoomModelPayload", "LoomAudio", "LoomAudioPayload", "LoomPortableSIMD", "LoomSIMD"]))
+-    package.products = package.products.filter { portableTargets.contains($0.name) }
++    package.products = package.products.filter { portableTargets.contains($0.name) || $0.name == "LoomAudio" }
+     package.targets.append(.target(name: "LoomNavigation", path: "Sources/LoomNavigation/Portable",
+                                    sources: ["HorizontalScrollConsumer.swift", "SwipeTracker.swift"]))
+     package.products.append(.library(name: "LoomNavigation", targets: ["LoomNavigation"]))
+diff --git a/Sources/LoomAudio/AudioNodes.swift b/Sources/LoomAudio/AudioNodes.swift
+new file mode 100644
+index 0000000..68f6256
+--- /dev/null
++++ b/Sources/LoomAudio/AudioNodes.swift
+@@ -0,0 +1,481 @@
++import AVFoundation
++import LoomSIMD
++import LoomUI
++
++struct LoomAudioInputs {
++    private var free: [AVAudioNodeBus]
++    private var count: Int
++
++    init(count: Int) {
++        free = Array(0..<count)
++        self.count = count
++    }
++
++    var isFull: Bool { free.isEmpty }
++
++    mutating func takeHighest() -> AVAudioNodeBus {
++        if free.isEmpty {
++            free = Array(count..<count * 2)
++            count *= 2
++        }
++        return free.removeLast()
++    }
++
++    mutating func giveBack(_ bus: AVAudioNodeBus) {
++        free.append(bus)
++    }
++}
++
++final class LoomAudioNodeDriver: LoomAudioDriver {
++    static let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: LoomAudioEngine.sampleRate, channels: 2)!
++    static let monoFormat = AVAudioFormat(standardFormatWithSampleRate: LoomAudioEngine.sampleRate, channels: 1)!
++    static let mainInputCount = 32
++    static let renderStallSeconds = 0.25
++
++    let engine = AVAudioEngine()
++    let offline: Bool
++    private(set) var failed = false
++    private(set) var rendered: AVAudioPCMBuffer?
++    var reconfigured: (() -> Void)?
++    var resumed: (() -> Void)?
++    private var observer: NSObjectProtocol?
++    private var mainInputs = LoomAudioInputs(count: LoomAudioNodeDriver.mainInputCount)
++    private var renderBaseline: UInt64?
++
++    init(offline: Bool) {
++        self.offline = offline
++        if offline {
++            do {
++                try engine.enableManualRenderingMode(.offline, format: Self.stereoFormat, maximumFrameCount: 4096)
++            } catch {
++                failed = true
++            }
++        }
++        _ = engine.mainMixerNode
++        if !offline {
++            observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
++                self?.reconfigured?()
++            }
++        }
++    }
++
++    deinit {
++        if let observer { NotificationCenter.default.removeObserver(observer) }
++    }
++
++    var isRunning: Bool { engine.isRunning }
++
++    func makeGraph() -> LoomAudioGraph { LoomAudioNodeGraph(self) }
++
++    func start() -> Bool {
++        engine.prepare()
++        do {
++            try engine.start()
++            renderBaseline = engine.outputNode.lastRenderTime.flatMap { $0.isHostTimeValid ? $0.hostTime : nil }
++            return true
++        } catch {
++            return false
++        }
++    }
++
++    func pause() { engine.pause() }
++
++    func stop() { engine.stop() }
++
++    func isRendering() -> Bool {
++        guard engine.isRunning, let time = engine.outputNode.lastRenderTime, time.isHostTimeValid, time.hostTime != renderBaseline else {
++            return false
++        }
++        renderBaseline = nil
++        return AVAudioTime.seconds(forHostTime: mach_absolute_time()) - AVAudioTime.seconds(forHostTime: time.hostTime) < Self.renderStallSeconds
++    }
++
++    func renderOffline(_ frames: Int) -> Int? {
++        let chunk = rendered ?? AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: engine.manualRenderingMaximumFrameCount)!
++        rendered = chunk
++        let count = min(Int(engine.manualRenderingMaximumFrameCount), frames)
++        guard (try? engine.renderOffline(AVAudioFrameCount(count), to: chunk)) == .success else { return nil }
++        return Int(chunk.frameLength)
++    }
++
++    func connectToMain(_ mixer: AVAudioMixerNode) -> AVAudioNodeBus {
++        let growsWhileRendering = mainInputs.isFull && !offline && engine.isRunning
++        if growsWhileRendering { engine.pause() }
++        let bus = mainInputs.takeHighest()
++        engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: bus, format: Self.stereoFormat)
++        if growsWhileRendering { resumed?() }
++        return bus
++    }
++
++    func releaseMainBus(_ bus: AVAudioNodeBus) {
++        mainInputs.giveBack(bus)
++    }
++}
++
++final class LoomAudioNodeGraph: LoomAudioGraph {
++    let mixer = AVAudioMixerNode()
++    let effects = AVAudioMixerNode()
++    let musicMixer = AVAudioMixerNode()
++    private(set) var environment: AVAudioEnvironmentNode?
++    private let driver: LoomAudioNodeDriver
++    private var players: [LoomAudioNodePlayer] = []
++    private var mainBus: AVAudioNodeBus = 0
++    private var mixerLinked = false
++    private var effectsLinked = false
++    private var musicLinked = false
++    private var mixerInputs = LoomAudioInputs(count: 2)
++    private var effectsInputs = LoomAudioInputs(count: LoomAudioSession.voiceLimit + 1)
++    private var musicInputs = LoomAudioInputs(count: LoomAudioSession.deckCount)
++    private var environmentInputs = LoomAudioInputs(count: LoomAudioSession.voiceLimit)
++    private var distance: (maximum: Float, rolloff: Float) = (60, 1)
++    private var listener = LoomAudioListener(position: .zero, forward: SIMD3(0, 0, -1), up: SIMD3(0, 1, 0))
++
++    init(_ driver: LoomAudioNodeDriver) {
++        self.driver = driver
++    }
++
++    func attach() {
++        for node in [mixer, effects, musicMixer] { driver.engine.attach(node) }
++    }
++
++    func detach() {
++        for player in players { driver.engine.detach(player.node) }
++        if let environment { driver.engine.detach(environment) }
++        for node in [effects, musicMixer, mixer] { driver.engine.detach(node) }
++        if mixerLinked { driver.releaseMainBus(mainBus) }
++        players.removeAll()
++    }
++
++    func setVolumes(master: Float, effects: Float, music: Float) {
++        mixer.outputVolume = master
++        self.effects.outputVolume = effects
++        musicMixer.outputVolume = music
++    }
++
++    func setDistance(maximum: Float, rolloff: Float) {
++        distance = (maximum, rolloff)
++        if let environment { applyDistance(to: environment) }
++    }
++
++    func setListener(_ listener: LoomAudioListener) {
++        self.listener = listener
++        if let environment { applyListener(to: environment) }
++    }
++
++    func makePlayer(_ kind: LoomAudioVoiceKind) -> LoomAudioPlayer {
++        let format = kind == .spatial ? LoomAudioNodeDriver.monoFormat : LoomAudioNodeDriver.stereoFormat
++        let player = LoomAudioNodePlayer(kind, format: format, offline: driver.offline)
++        driver.engine.attach(player.node)
++        switch kind {
++        case .stereo:
++            driver.engine.connect(player.node, to: effects, fromBus: 0, toBus: effectsInputs.takeHighest(), format: format)
++            linkEffects()
++        case .spatial:
++            connectSpatial(player.node)
++            player.node.renderingAlgorithm = .equalPowerPanning
++        case .music:
++            driver.engine.connect(player.node, to: musicMixer, fromBus: 0, toBus: musicInputs.takeHighest(), format: format)
++            linkMusic()
++        }
++        players.append(player)
++        return player
++    }
++
++    private func linkEffects() {
++        guard !effectsLinked else { return }
++        effectsLinked = true
++        driver.engine.connect(effects, to: mixer, fromBus: 0, toBus: mixerInputs.takeHighest(), format: LoomAudioNodeDriver.stereoFormat)
++        linkMixer()
++    }
++
++    private func linkMusic() {
++        guard !musicLinked else { return }
++        musicLinked = true
++        driver.engine.connect(musicMixer, to: mixer, fromBus: 0, toBus: mixerInputs.takeHighest(), format: LoomAudioNodeDriver.stereoFormat)
++        linkMixer()
++    }
++
++    private func linkMixer() {
++        guard !mixerLinked else { return }
++        mixerLinked = true
++        mainBus = driver.connectToMain(mixer)
++    }
++
++    private func applyDistance(to environment: AVAudioEnvironmentNode) {
++        let parameters = environment.distanceAttenuationParameters
++        parameters.distanceAttenuationModel = .inverse
++        parameters.referenceDistance = 1
++        parameters.maximumDistance = distance.maximum
++        parameters.rolloffFactor = distance.rolloff
++        environment.reverbParameters.enable = false
++    }
++
++    private func applyListener(to environment: AVAudioEnvironmentNode) {
++        let l = listener
++        environment.listenerPosition = AVAudio3DPoint(x: l.position.x, y: l.position.y, z: l.position.z)
++        environment.listenerVectorOrientation = AVAudio3DVectorOrientation(
++            forward: AVAudio3DVector(x: l.forward.x, y: l.forward.y, z: l.forward.z),
++            up: AVAudio3DVector(x: l.up.x, y: l.up.y, z: l.up.z))
++    }
++
++    private func connectSpatial(_ node: AVAudioPlayerNode) {
++        let engine = driver.engine
++        if let environment {
++            engine.connect(node, to: environment, fromBus: 0, toBus: environmentInputs.takeHighest(), format: LoomAudioNodeDriver.monoFormat)
++            return
++        }
++        let made = AVAudioEnvironmentNode()
++        engine.attach(made)
++        engine.connect(node, to: made, fromBus: 0, toBus: environmentInputs.takeHighest(), format: LoomAudioNodeDriver.monoFormat)
++        engine.connect(made, to: effects, fromBus: 0, toBus: effectsInputs.takeHighest(), format: LoomAudioNodeDriver.stereoFormat)
++        linkEffects()
++        applyDistance(to: made)
++        applyListener(to: made)
++        environment = made
++    }
++}
++
++final class LoomAudioNodePlayer: LoomAudioPlayer {
++    let node = AVAudioPlayerNode()
++    private let kind: LoomAudioVoiceKind
++    private let stream: LoomAudioStream
++
++    init(_ kind: LoomAudioVoiceKind, format: AVAudioFormat, offline: Bool) {
++        self.kind = kind
++        stream = LoomAudioStream(player: node, format: format, offline: offline)
++    }
++
++    var volume: Float {
++        get { node.volume }
++        set { node.volume = newValue }
++    }
++
++    var pan: Float {
++        get { node.pan }
++        set { node.pan = newValue }
++    }
++
++    var rate: Float {
++        get { node.rate }
++        set { node.rate = newValue }
++    }
++
++    var position = SIMD3<Float>(0, 0, 0) {
++        didSet { node.position = AVAudio3DPoint(x: position.x, y: position.y, z: position.z) }
++    }
++
++    var usesHRTF = false {
++        didSet {
++            guard kind == .spatial, usesHRTF != oldValue else { return }
++            node.renderingAlgorithm = usesHRTF ? .HRTFHQ : .equalPowerPanning
++        }
++    }
++
++    var isPlaying: Bool { node.isPlaying }
++    var isAttached: Bool { node.engine != nil }
++    var bufferBytes: Int { stream.bufferBytes }
++
++    func load(_ clip: LoomAudioClip, loop: Bool, from offset: Double) { stream.start(clip, loop: loop, from: offset) }
++    func play() { node.play() }
++    func pause() { node.pause() }
++    func stop() { stream.stop() }
++    func service() { stream.service() }
++}
++
++extension LoomAudioEngine {
++    public convenience init(offline: Bool) {
++        self.init(offline: offline, driver: LoomAudioNodeDriver(offline: offline))
++    }
++
++    var nodes: LoomAudioNodeDriver? { driver as? LoomAudioNodeDriver }
++
++    public func render(frames: Int) -> AVAudioPCMBuffer? {
++        guard let nodes, let out = AVAudioPCMBuffer(pcmFormat: nodes.engine.manualRenderingFormat, frameCapacity: AVAudioFrameCount(frames)) else { return nil }
++        var done = 0
++        let total = renderOffline(frames: frames) { count in
++            guard let chunk = nodes.rendered else { return }
++            for channel in 0..<Int(out.format.channelCount) {
++                let source = chunk.floatChannelData![channel], target = out.floatChannelData![channel]
++                for frame in 0..<count { target[done + frame] = source[frame] }
++            }
++            done += count
++        }
++        guard let total else { return nil }
++        out.frameLength = AVAudioFrameCount(total)
++        return out
++    }
++}
++
++enum LoomAudioBufferWriter {
++    static func store(_ samples: [Float], count: Int, into buffer: AVAudioPCMBuffer, channel: Int, offset: Int = 0) {
++        guard let data = buffer.floatChannelData, channel >= 0, channel < Int(buffer.format.channelCount),
++              count >= 0, offset >= 0, count <= samples.count, offset <= Int(buffer.frameCapacity) - count else { return }
++        let out = data[channel]
++        for index in 0..<count { out[offset + index] = samples[index] }
++    }
++}
++
++final class LoomAudioStream {
++    static let chunkFrames: AVAudioFrameCount = 4096
++    static let slots = 3
++    static let queue = DispatchQueue(label: "loom.audio.stream", qos: .userInteractive)
++
++    let player: AVAudioPlayerNode
++    let format: AVAudioFormat
++    let offline: Bool
++    private var ring: [AVAudioPCMBuffer] = []
++    private var slotEnds: [AVAudioFramePosition] = []
++    private var scheduledEnd: AVAudioFramePosition = 0
++    private var generation = 0
++    private var clip: LoomAudioClip?
++    private var loop = false
++    private var cursor = 0
++    private var ended = true
++    private var converter: AVAudioConverter?
++    private var input: AVAudioPCMBuffer?
++    private var scratch: [Float] = []
++
++    init(player: AVAudioPlayerNode, format: AVAudioFormat, offline: Bool) {
++        self.player = player
++        self.format = format
++        self.offline = offline
++    }
++
++    var bufferBytes: Int {
++        let ringBytes = ring.reduce(0) { $0 + Int($1.frameCapacity) * Int($1.format.channelCount) * 4 }
++        let inputBytes = input.map { Int($0.frameCapacity) * Int($0.format.channelCount) * 4 } ?? 0
++        return ringBytes + inputBytes + scratch.count * 4
++    }
++
++    private func serial(_ work: () -> Void) {
++        if offline { work() } else { Self.queue.sync(execute: work) }
++    }
++
++    func start(_ clip: LoomAudioClip, loop: Bool, from offset: Double = 0) {
++        serial { generation += 1 }
++        player.stop()
++        serial {
++            prepare(for: clip)
++            self.clip = clip
++            self.loop = loop
++            cursor = min(clip.sourceFrames, max(0, Int(offset * Double(clip.sourceRate))))
++            ended = false
++            scheduledEnd = 0
++            for slot in 0..<ring.count {
++                slotEnds[slot] = -1
++                schedule(slot)
++            }
++        }
++    }
++
++    func stop() {
++        serial {
++            generation += 1
++            clip = nil
++            ended = true
++        }
++        player.stop()
++    }
++
++    func service() {
++        guard offline, !ended, player.isPlaying, let now = player.lastRenderTime, let time = player.playerTime(forNodeTime: now) else { return }
++        let played = time.sampleTime
++        for slot in 0..<ring.count where slotEnds[slot] >= 0 && slotEnds[slot] <= played {
++            slotEnds[slot] = -1
++            scheduledEnd = max(scheduledEnd, played)
++            schedule(slot)
++            if ended { break }
++        }
++    }
++
++    private func consumed(_ slot: Int, _ ticket: Int) {
++        guard ticket == generation, !ended else { return }
++        schedule(slot)
++    }
++
++    private func prepare(for clip: LoomAudioClip) {
++        if ring.isEmpty {
++            for _ in 0..<Self.slots {
++                if let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: Self.chunkFrames) { ring.append(buffer) }
++            }
++            slotEnds = [AVAudioFramePosition](repeating: -1, count: ring.count)
++        }
++        if let converter, let input, Int(converter.inputFormat.sampleRate) == clip.sourceRate, Int(input.format.channelCount) == clip.channels {
++            converter.reset()
++            return
++        }
++        guard let source = AVAudioFormat(standardFormatWithSampleRate: Double(clip.sourceRate), channels: AVAudioChannelCount(clip.channels)),
++              let made = AVAudioConverter(from: source, to: format),
++              let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: Self.chunkFrames) else {
++            converter = nil
++            input = nil
++            return
++        }
++        made.sampleRateConverterQuality = AVAudioQuality.high.rawValue
++        made.downmix = clip.channels > Int(format.channelCount)
++        converter = made
++        input = buffer
++        if scratch.count < Int(Self.chunkFrames) { scratch = [Float](repeating: 0, count: Int(Self.chunkFrames)) }
++    }
++
++    private func schedule(_ slot: Int) {
++        guard slot < ring.count, !ended else { return }
++        let buffer = ring[slot]
++        guard fill(buffer), buffer.frameLength > 0 else {
++            ended = true
++            return
++        }
++        if offline {
++            scheduledEnd += AVAudioFramePosition(buffer.frameLength)
++            slotEnds[slot] = scheduledEnd
++            player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
++            return
++        }
++        let ticket = generation
++        player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataConsumed) { [weak self] _ in
++            Self.queue.async { self?.consumed(slot, ticket) }
++        }
++    }
++
++    private func fill(_ out: AVAudioPCMBuffer) -> Bool {
++        out.frameLength = 0
++        guard let converter, let input else { return false }
++        var error: NSError?
++        var finished = false
++        let status = converter.convert(to: out, error: &error) { requested, state in
++            let n = self.read(into: input, max: Int(requested))
++            if n == 0 {
++                finished = true
++                state.pointee = .endOfStream
++                return nil
++            }
++            state.pointee = .haveData
++            return input
++        }
++        if status == .error || status == .endOfStream || finished { ended = true }
++        return status != .error && out.frameLength > 0
++    }
++
++    private func read(into buffer: AVAudioPCMBuffer, max wanted: Int) -> Int {
++        guard let clip, clip.sourceFrames > 0 else { return 0 }
++        let capacity = min(Int(buffer.frameCapacity), scratch.count, Swift.max(0, wanted))
++        var filled = 0
++        var position = cursor
++        while filled < capacity {
++            if position >= clip.sourceFrames {
++                guard loop else { break }
++                position = 0
++            }
++            let n = min(capacity - filled, clip.sourceFrames - position)
++            for channel in 0..<clip.channels {
++                clip.read(channel: channel, from: position, count: n, into: &scratch, at: 0)
++                LoomAudioBufferWriter.store(scratch, count: n, into: buffer, channel: channel, offset: filled)
++            }
++            filled += n
++            position += n
++        }
++        cursor = position
++        buffer.frameLength = AVAudioFrameCount(filled)
++        return filled
++    }
++}
+diff --git a/Sources/LoomAudio/AudioStream.swift b/Sources/LoomAudio/AudioStream.swift
+deleted file mode 100644
+index ca0be88..0000000
+--- a/Sources/LoomAudio/AudioStream.swift
++++ /dev/null
+@@ -1,175 +0,0 @@
+-import AVFoundation
+-
+-enum LoomAudioBufferWriter {
+-    static func store(_ samples: [Float], count: Int, into buffer: AVAudioPCMBuffer, channel: Int, offset: Int = 0) {
+-        guard let data = buffer.floatChannelData, channel >= 0, channel < Int(buffer.format.channelCount),
+-              count >= 0, offset >= 0, count <= samples.count, offset <= Int(buffer.frameCapacity) - count else { return }
+-        let out = data[channel]
+-        for index in 0..<count { out[offset + index] = samples[index] }
+-    }
+-}
+-
+-final class LoomAudioStream {
+-    static let chunkFrames: AVAudioFrameCount = 4096
+-    static let slots = 3
+-    static let queue = DispatchQueue(label: "loom.audio.stream", qos: .userInteractive)
+-
+-    let player: AVAudioPlayerNode
+-    let format: AVAudioFormat
+-    let offline: Bool
+-    private var ring: [AVAudioPCMBuffer] = []
+-    private var slotEnds: [AVAudioFramePosition] = []
+-    private var scheduledEnd: AVAudioFramePosition = 0
+-    private var generation = 0
+-    private var clip: LoomAudioClip?
+-    private var loop = false
+-    private var cursor = 0
+-    private var ended = true
+-    private var converter: AVAudioConverter?
+-    private var input: AVAudioPCMBuffer?
+-    private var scratch: [Float] = []
+-
+-    init(player: AVAudioPlayerNode, format: AVAudioFormat, offline: Bool) {
+-        self.player = player
+-        self.format = format
+-        self.offline = offline
+-    }
+-
+-    var bufferBytes: Int {
+-        let ringBytes = ring.reduce(0) { $0 + Int($1.frameCapacity) * Int($1.format.channelCount) * 4 }
+-        let inputBytes = input.map { Int($0.frameCapacity) * Int($0.format.channelCount) * 4 } ?? 0
+-        return ringBytes + inputBytes + scratch.count * 4
+-    }
+-
+-    private func serial(_ work: () -> Void) {
+-        if offline { work() } else { Self.queue.sync(execute: work) }
+-    }
+-
+-    func start(_ clip: LoomAudioClip, loop: Bool, from offset: Double = 0) {
+-        serial { generation += 1 }
+-        player.stop()
+-        serial {
+-            prepare(for: clip)
+-            self.clip = clip
+-            self.loop = loop
+-            cursor = min(clip.sourceFrames, max(0, Int(offset * Double(clip.sourceRate))))
+-            ended = false
+-            scheduledEnd = 0
+-            for slot in 0..<ring.count {
+-                slotEnds[slot] = -1
+-                schedule(slot)
+-            }
+-        }
+-    }
+-
+-    func stop() {
+-        serial {
+-            generation += 1
+-            clip = nil
+-            ended = true
+-        }
+-        player.stop()
+-    }
+-
+-    func service() {
+-        guard offline, !ended, player.isPlaying, let now = player.lastRenderTime, let time = player.playerTime(forNodeTime: now) else { return }
+-        let played = time.sampleTime
+-        for slot in 0..<ring.count where slotEnds[slot] >= 0 && slotEnds[slot] <= played {
+-            slotEnds[slot] = -1
+-            scheduledEnd = max(scheduledEnd, played)
+-            schedule(slot)
+-            if ended { break }
+-        }
+-    }
+-
+-    private func consumed(_ slot: Int, _ ticket: Int) {
+-        guard ticket == generation, !ended else { return }
+-        schedule(slot)
+-    }
+-
+-    private func prepare(for clip: LoomAudioClip) {
+-        if ring.isEmpty {
+-            for _ in 0..<Self.slots {
+-                if let buffer = AVAudioPCMBuffer(pcmFormat: format, frameCapacity: Self.chunkFrames) { ring.append(buffer) }
+-            }
+-            slotEnds = [AVAudioFramePosition](repeating: -1, count: ring.count)
+-        }
+-        if let converter, let input, Int(converter.inputFormat.sampleRate) == clip.sourceRate, Int(input.format.channelCount) == clip.channels {
+-            converter.reset()
+-            return
+-        }
+-        guard let source = AVAudioFormat(standardFormatWithSampleRate: Double(clip.sourceRate), channels: AVAudioChannelCount(clip.channels)),
+-              let made = AVAudioConverter(from: source, to: format),
+-              let buffer = AVAudioPCMBuffer(pcmFormat: source, frameCapacity: Self.chunkFrames) else {
+-            converter = nil
+-            input = nil
+-            return
+-        }
+-        made.sampleRateConverterQuality = AVAudioQuality.high.rawValue
+-        made.downmix = clip.channels > Int(format.channelCount)
+-        converter = made
+-        input = buffer
+-        if scratch.count < Int(Self.chunkFrames) { scratch = [Float](repeating: 0, count: Int(Self.chunkFrames)) }
+-    }
+-
+-    private func schedule(_ slot: Int) {
+-        guard slot < ring.count, !ended else { return }
+-        let buffer = ring[slot]
+-        guard fill(buffer), buffer.frameLength > 0 else {
+-            ended = true
+-            return
+-        }
+-        if offline {
+-            scheduledEnd += AVAudioFramePosition(buffer.frameLength)
+-            slotEnds[slot] = scheduledEnd
+-            player.scheduleBuffer(buffer, at: nil, options: [], completionHandler: nil)
+-            return
+-        }
+-        let ticket = generation
+-        player.scheduleBuffer(buffer, at: nil, options: [], completionCallbackType: .dataConsumed) { [weak self] _ in
+-            Self.queue.async { self?.consumed(slot, ticket) }
+-        }
+-    }
+-
+-    private func fill(_ out: AVAudioPCMBuffer) -> Bool {
+-        out.frameLength = 0
+-        guard let converter, let input else { return false }
+-        var error: NSError?
+-        var finished = false
+-        let status = converter.convert(to: out, error: &error) { requested, state in
+-            let n = self.read(into: input, max: Int(requested))
+-            if n == 0 {
+-                finished = true
+-                state.pointee = .endOfStream
+-                return nil
+-            }
+-            state.pointee = .haveData
+-            return input
+-        }
+-        if status == .error || status == .endOfStream || finished { ended = true }
+-        return status != .error && out.frameLength > 0
+-    }
+-
+-    private func read(into buffer: AVAudioPCMBuffer, max wanted: Int) -> Int {
+-        guard let clip, clip.sourceFrames > 0 else { return 0 }
+-        let capacity = min(Int(buffer.frameCapacity), scratch.count, Swift.max(0, wanted))
+-        var filled = 0
+-        var position = cursor
+-        while filled < capacity {
+-            if position >= clip.sourceFrames {
+-                guard loop else { break }
+-                position = 0
+-            }
+-            let n = min(capacity - filled, clip.sourceFrames - position)
+-            for channel in 0..<clip.channels {
+-                clip.read(channel: channel, from: position, count: n, into: &scratch, at: 0)
+-                LoomAudioBufferWriter.store(scratch, count: n, into: buffer, channel: channel, offset: filled)
+-            }
+-            filled += n
+-            position += n
+-        }
+-        cursor = position
+-        buffer.frameLength = AVAudioFrameCount(filled)
+-        return filled
+-    }
+-}
+diff --git a/Sources/LoomAudio/AudioViews.swift b/Sources/LoomAudio/AudioViews.swift
+new file mode 100644
+index 0000000..4caa8e4
+--- /dev/null
++++ b/Sources/LoomAudio/AudioViews.swift
+@@ -0,0 +1,35 @@
++import Foundation
++import LoomCore
++import LoomUI
++
++extension LoomView: LoomAudioHost {
++    public var audioPlugin: LoomAudioPlugin? { plugin(LoomAudioPlugin.self) }
++}
++
++extension LoomAudio {
++    private static let memoryPressure: DispatchSourceMemoryPressure = {
++        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
++        source.setEventHandler { LoomAudioLibrary.clearCache() }
++        source.resume()
++        return source
++    }()
++
++    static func watchMemoryPressure() { _ = memoryPressure }
++
++    static func registerViews() {
++        LoomPlugins.register { view, document in
++            LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: view) : nil
++        }
++    }
++}
++
++extension LoomAudioPlugin: LoomViewPlugin {
++    public static func attach(to view: LoomView, engine: LoomAudioEngine) -> LoomAudioPlugin {
++        LoomAudioPlugin(view: view, engine: engine)
++    }
++
++    public var renderOrder: Int { 1000 }
++
++    public func didRender(_ view: LoomView) { didRender() }
++    public func detach(_ view: LoomView) { detach() }
++}
+diff --git a/Sources/LoomAudio/Portable/AudioClip.swift b/Sources/LoomAudio/Portable/AudioClip.swift
+index 37ee82c..9505725 100644
+--- a/Sources/LoomAudio/Portable/AudioClip.swift
++++ b/Sources/LoomAudio/Portable/AudioClip.swift
+@@ -230,7 +230,7 @@ public enum LoomAudioLibrary {
+         pending[key] = [completion]
+         buildQueue.async {
+             let clip = make()
+-            DispatchQueue.main.async {
++            LoomAudioTimers.shared.main {
+                 if let clip { store(key, clip) }
+                 let waiting = pending.removeValue(forKey: key) ?? []
+                 for w in waiting { w(clip) }
+diff --git a/Sources/LoomAudio/Portable/AudioEngine.swift b/Sources/LoomAudio/Portable/AudioEngine.swift
+new file mode 100644
+index 0000000..9a85cfc
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/AudioEngine.swift
+@@ -0,0 +1,166 @@
++import Foundation
++import LoomCore
++
++public final class LoomAudioEngine {
++    public static let sampleRate = LoomAudioClip.outputRate
++
++    public static var shared = LoomAudioEngine(offline: false)
++
++    let driver: LoomAudioDriver
++    public let offline: Bool
++    public private(set) var renderedFrames: Int = 0
++    public private(set) var starts = 0
++    public var idleStopSeconds = 4.0
++    private struct Member { weak var session: LoomAudioSession? }
++    private var members: [ObjectIdentifier: Member] = [:]
++    var sessionCount: Int { members.count }
++    private var idleTimer: (() -> Void)?
++    var failed: Bool { driver.failed }
++    private var serviced: [ObjectIdentifier: () -> Void] = [:]
++    private struct PendingStart {
++        let player: LoomAudioPlayer
++        let persists: Bool
++        let began: Double
++        let wanted: () -> Bool
++    }
++    private var pendingStarts: [PendingStart] = []
++    private var startPoll: (() -> Void)?
++    private var pollsSlowly = false
++    private var restarted = 0.0
++    public private(set) var droppedStarts = 0
++    static let offlineChunk = 1024
++    static let startWaitSeconds = 2.0
++    static let startRetrySeconds = 1.0
++
++    func join(_ session: LoomAudioSession) {
++        members[ObjectIdentifier(session)] = Member(session: session)
++    }
++
++    func leave(_ session: LoomAudioSession) {
++        members[ObjectIdentifier(session)] = nil
++        noteIdle()
++    }
++
++    private var isNeeded: Bool { members.values.contains { $0.session?.needsOutput == true } }
++
++    func addService(_ owner: AnyObject, _ service: @escaping () -> Void) {
++        guard offline else { return }
++        serviced[ObjectIdentifier(owner)] = service
++    }
++
++    func removeService(_ owner: AnyObject) {
++        serviced[ObjectIdentifier(owner)] = nil
++    }
++
++    private func serviceStreams() {
++        for service in serviced.values { service() }
++    }
++
++    init(offline: Bool, driver: LoomAudioDriver) {
++        self.offline = offline
++        self.driver = driver
++        driver.reconfigured = { [weak self] in self?.reconfigure() }
++        driver.resumed = { [weak self] in self?.ensureRunning() }
++    }
++
++    deinit {
++        idleTimer?()
++        startPoll?()
++        driver.stop()
++    }
++
++    public var now: Double {
++        offline ? Double(renderedFrames) / Self.sampleRate : LoomTraceClock.uptime()
++    }
++
++    public var isRunning: Bool { driver.isRunning }
++
++    @discardableResult
++    func ensureRunning() -> Bool {
++        noteBusy()
++        if driver.isRunning { return true }
++        guard !failed, driver.start() else { return false }
++        starts += 1
++        return true
++    }
++
++    func outputIsRendering() -> Bool {
++        driver.isRendering()
++    }
++
++    func start(_ player: LoomAudioPlayer, persists: Bool, wanted: @escaping () -> Bool) {
++        if offline || (pendingStarts.isEmpty && outputIsRendering()) {
++            player.play()
++            return
++        }
++        pendingStarts.append(PendingStart(player: player, persists: persists, began: LoomTraceClock.uptime(), wanted: wanted))
++        pollStarts(slowly: false)
++    }
++
++    private func pollStarts(slowly: Bool) {
++        guard startPoll == nil || pollsSlowly != slowly else { return }
++        startPoll?()
++        pollsSlowly = slowly
++        startPoll = LoomAudioTimers.shared.schedule(every: slowly ? Self.startRetrySeconds : 0.004) { [weak self] in self?.servicePendingStarts() }
++    }
++
++    private func servicePendingStarts() {
++        pendingStarts.removeAll { !$0.player.isAttached || !$0.wanted() }
++        if outputIsRendering() {
++            let ready = pendingStarts
++            pendingStarts.removeAll()
++            for start in ready where start.wanted() { start.player.play() }
++        }
++        let now = LoomTraceClock.uptime(), stopped = !driver.isRunning
++        let waiting = pendingStarts.count
++        pendingStarts.removeAll { !$0.persists && (stopped || now - $0.began > Self.startWaitSeconds) }
++        droppedStarts += waiting - pendingStarts.count
++        guard !pendingStarts.isEmpty else {
++            startPoll?()
++            startPoll = nil
++            return
++        }
++        if stopped, ensureRunning() { restarted = now }
++        let latest = pendingStarts.reduce(restarted) { max($0, $1.began) }
++        pollStarts(slowly: !driver.isRunning || now - latest > Self.startWaitSeconds)
++    }
++
++    func noteIdle() {
++        guard !offline, driver.isRunning, idleTimer == nil, !isNeeded else { return }
++        idleTimer = LoomAudioTimers.shared.schedule(after: idleStopSeconds) { [weak self] in
++            guard let self else { return }
++            self.idleTimer = nil
++            if !self.isNeeded { self.driver.pause() }
++        }
++    }
++
++    func noteBusy() {
++        idleTimer?()
++        idleTimer = nil
++    }
++
++    func reconfigure() {
++        let current = driver.isRunning ? starts : .max
++        if isNeeded { ensureRunning() }
++        for member in members.values { member.session?.restartSounds(startedBefore: current) }
++    }
++
++    @discardableResult
++    public func pump(frames: Int) -> Bool {
++        renderOffline(frames: frames) { _ in } == frames
++    }
++
++    func renderOffline(frames: Int, _ rendered: (Int) -> Void) -> Int? {
++        guard offline, !failed, driver.isRunning || driver.start() else { return nil }
++        var done = 0
++        while done < frames {
++            guard let count = driver.renderOffline(min(Self.offlineChunk, frames - done)) else { return nil }
++            if count == 0 { break }
++            rendered(count)
++            done += count
++            renderedFrames += count
++            serviceStreams()
++        }
++        return done
++    }
++}
+diff --git a/Sources/LoomAudio/Portable/AudioMixer.swift b/Sources/LoomAudio/Portable/AudioMixer.swift
+new file mode 100644
+index 0000000..12ece33
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/AudioMixer.swift
+@@ -0,0 +1,369 @@
++import Foundation
++import LoomCore
++import LoomSIMD
++import LoomUI
++
++public protocol LoomAudioDevice: AnyObject {
++    var isRendering: Bool { get }
++    func start() -> Bool
++    func pause()
++}
++
++public final class LoomAudioMixer: LoomAudioDriver {
++    static let rampFrames = 256
++    static let blockFrames = 512
++
++    public static var makeDevice: ((LoomAudioMixer) -> LoomAudioDevice?)?
++
++    let offline: Bool
++    var reconfigured: (() -> Void)?
++    var resumed: (() -> Void)?
++    private(set) var isRunning = false
++    private(set) var rendered: [Float] = []
++    private var device: LoomAudioDevice?
++    private let lock = NSLock()
++    private var graphs: [LoomAudioMixerGraph] = []
++
++    init(offline: Bool) {
++        self.offline = offline
++    }
++
++    var failed: Bool { false }
++
++    func makeGraph() -> LoomAudioGraph { LoomAudioMixerGraph(self) }
++
++    func start() -> Bool {
++        if !offline {
++            if device == nil { device = Self.makeDevice?(self) }
++            guard device?.start() == true else { return false }
++        }
++        isRunning = true
++        return true
++    }
++
++    func pause() {
++        isRunning = false
++        device?.pause()
++    }
++
++    func stop() {
++        pause()
++        device = nil
++    }
++
++    func isRendering() -> Bool { isRunning && (offline || device?.isRendering == true) }
++
++    func renderOffline(_ frames: Int) -> Int? {
++        if rendered.count != frames * 2 { rendered = [Float](repeating: 0, count: frames * 2) }
++        render(into: &rendered)
++        return frames
++    }
++
++    public func deviceLost() {
++        isRunning = false
++        device = nil
++        reconfigured?()
++    }
++
++    public func render(into output: inout [Float]) {
++        lock.lock()
++        defer { lock.unlock() }
++        for index in output.indices { output[index] = 0 }
++        for graph in graphs { graph.mix(into: &output) }
++        for index in output.indices { output[index] = min(1, max(-1, output[index])) }
++    }
++
++    func add(_ graph: LoomAudioMixerGraph) {
++        locked { graphs.append(graph) }
++    }
++
++    func remove(_ graph: LoomAudioMixerGraph) {
++        locked { graphs.removeAll { $0 === graph } }
++    }
++
++    func locked<T>(_ body: () -> T) -> T {
++        lock.lock()
++        defer { lock.unlock() }
++        return body()
++    }
++}
++
++struct LoomAudioRamp {
++    private(set) var current: Float
++    private var target: Float
++    private var step: Float = 0
++    private var left = 0
++
++    init(_ value: Float) {
++        current = value
++        target = value
++    }
++
++    mutating func move(to value: Float) {
++        guard value != target else { return }
++        target = value
++        left = LoomAudioMixer.rampFrames
++        step = (value - current) / Float(left)
++    }
++
++    mutating func jump(to value: Float) {
++        self = LoomAudioRamp(value)
++    }
++
++    mutating func next() -> Float {
++        guard left > 0 else { return current }
++        left -= 1
++        current = left == 0 ? target : current + step
++        return current
++    }
++}
++
++final class LoomAudioMixerGraph: LoomAudioGraph {
++    private unowned let mixer: LoomAudioMixer
++    private var players: [LoomAudioMixerPlayer] = []
++    private var master = LoomAudioRamp(1)
++    private var effects = LoomAudioRamp(1)
++    private var music = LoomAudioRamp(1)
++    private var maximumDistance: Float = 60
++    private var rolloff: Float = 1
++    private var listener = LoomAudioListener(position: .zero, forward: SIMD3(0, 0, -1), up: SIMD3(0, 1, 0))
++    private var effectsBlock = [SIMD2<Float>](repeating: .zero, count: LoomAudioMixer.blockFrames)
++    private var musicBlock = [SIMD2<Float>](repeating: .zero, count: LoomAudioMixer.blockFrames)
++
++    init(_ mixer: LoomAudioMixer) {
++        self.mixer = mixer
++    }
++
++    func locked<T>(_ body: () -> T) -> T { mixer.locked(body) }
++
++    func attach() { mixer.add(self) }
++
++    func detach() {
++        mixer.remove(self)
++        locked {
++            for player in players { player.isAttached = false }
++            players.removeAll()
++        }
++    }
++
++    func setVolumes(master: Float, effects: Float, music: Float) {
++        locked {
++            self.master.move(to: master)
++            self.effects.move(to: effects)
++            self.music.move(to: music)
++        }
++    }
++
++    func setDistance(maximum: Float, rolloff: Float) {
++        locked { (maximumDistance, self.rolloff) = (maximum, rolloff) }
++    }
++
++    func setListener(_ listener: LoomAudioListener) {
++        locked { self.listener = listener }
++    }
++
++    func makePlayer(_ kind: LoomAudioVoiceKind) -> LoomAudioPlayer {
++        let player = LoomAudioMixerPlayer(kind, graph: self)
++        locked { players.append(player) }
++        return player
++    }
++
++    func mix(into output: inout [Float]) {
++        let frames = output.count / 2
++        var start = 0
++        while start < frames {
++            let count = min(LoomAudioMixer.blockFrames, frames - start)
++            for index in 0..<count {
++                effectsBlock[index] = .zero
++                musicBlock[index] = .zero
++            }
++            for player in players {
++                if player.kind == .music {
++                    player.mix(into: &musicBlock, count: count, gains: SIMD2(1, 1))
++                } else {
++                    player.mix(into: &effectsBlock, count: count, gains: gains(for: player))
++                }
++            }
++            for index in 0..<count {
++                let frame = (effectsBlock[index] * effects.next() + musicBlock[index] * music.next()) * master.next()
++                output[(start + index) * 2] += frame.x
++                output[(start + index) * 2 + 1] += frame.y
++            }
++            start += count
++        }
++    }
++
++    private func gains(for player: LoomAudioMixerPlayer) -> SIMD2<Float> {
++        guard player.kind == .spatial else { return Self.balance(player.panned) }
++        let offset = player.placed - listener.position
++        let distance = simd_length(offset)
++        guard distance > 1e-4 else { return Self.equalPower(0) }
++        let right = simd_cross(listener.forward, listener.up)
++        let length = simd_length(right)
++        let side = length > 1e-6 ? simd_dot(offset, right) / (distance * length) : 0
++        let reach = min(max(distance, 1), max(1, maximumDistance))
++        return Self.equalPower(side) / (1 + rolloff * (reach - 1))
++    }
++
++    static func balance(_ pan: Float) -> SIMD2<Float> { SIMD2(min(1, 1 - pan), min(1, 1 + pan)) }
++
++    static func equalPower(_ side: Float) -> SIMD2<Float> {
++        let angle = (min(1, max(-1, side)) + 1) * .pi / 4
++        return SIMD2(cos(angle), sin(angle))
++    }
++}
++
++final class LoomAudioMixerPlayer: LoomAudioPlayer {
++    let kind: LoomAudioVoiceKind
++    var isAttached = true
++    private unowned let graph: LoomAudioMixerGraph
++    private var reader: LoomAudioReader?
++    private var playing = false
++    private var level: Float = 1
++    private var speed: Float = 1
++    private var left = LoomAudioRamp(0)
++    private var right = LoomAudioRamp(0)
++    private var fresh = true
++    fileprivate private(set) var panned: Float = 0
++    fileprivate private(set) var placed = SIMD3<Float>.zero
++
++    init(_ kind: LoomAudioVoiceKind, graph: LoomAudioMixerGraph) {
++        self.kind = kind
++        self.graph = graph
++    }
++
++    var volume: Float {
++        get { graph.locked { level } }
++        set { graph.locked { level = newValue } }
++    }
++
++    var pan: Float {
++        get { graph.locked { panned } }
++        set { graph.locked { panned = newValue } }
++    }
++
++    var rate: Float {
++        get { graph.locked { speed } }
++        set { graph.locked { speed = newValue } }
++    }
++
++    var position: SIMD3<Float> {
++        get { graph.locked { placed } }
++        set { graph.locked { placed = newValue } }
++    }
++
++    var usesHRTF = false
++    var isPlaying: Bool { graph.locked { playing } }
++    var bufferBytes: Int { graph.locked { reader?.bufferBytes ?? 0 } }
++
++    func load(_ clip: LoomAudioClip, loop: Bool, from offset: Double) {
++        let made = LoomAudioReader(clip, loop: loop, from: offset, mono: kind == .spatial)
++        graph.locked {
++            reader = made
++            playing = false
++            fresh = true
++        }
++    }
++
++    func play() { graph.locked { playing = true } }
++    func pause() { graph.locked { playing = false } }
++
++    func stop() {
++        graph.locked {
++            playing = false
++            reader = nil
++        }
++    }
++
++    func service() {}
++
++    func mix(into block: inout [SIMD2<Float>], count: Int, gains: SIMD2<Float>) {
++        guard playing, let reader else { return }
++        let target = gains * level
++        if fresh {
++            left.jump(to: target.x)
++            right.jump(to: target.y)
++            fresh = false
++        } else {
++            left.move(to: target.x)
++            right.move(to: target.y)
++        }
++        let step = Double(kind == .spatial ? speed : 1)
++        for index in 0..<count {
++            guard let frame = reader.next(step) else { break }
++            block[index] += frame * SIMD2(left.next(), right.next())
++        }
++    }
++}
++
++final class LoomAudioReader {
++    static let chunk = 1024
++
++    private let clip: LoomAudioClip
++    private let loop: Bool
++    private let mono: Bool
++    private let ratio: Double
++    private var fraction = 0.0
++    private var frames: (SIMD2<Float>, SIMD2<Float>, SIMD2<Float>, SIMD2<Float>) = (.zero, .zero, .zero, .zero)
++    private var cursor: Int
++    private var tail = 0
++    private var scratch: [[Float]]
++    private var filled = 0
++    private var used = 0
++
++    init(_ clip: LoomAudioClip, loop: Bool, from offset: Double, mono: Bool) {
++        self.clip = clip
++        self.loop = loop
++        self.mono = mono
++        ratio = Double(clip.sourceRate) / LoomAudioEngine.sampleRate
++        cursor = min(clip.sourceFrames, max(0, Int(offset * Double(clip.sourceRate))))
++        scratch = [[Float]](repeating: [Float](repeating: 0, count: Self.chunk), count: clip.channels)
++        frames.1 = pull()
++        frames.2 = pull()
++        frames.3 = pull()
++        if loop { frames.0 = frames.1 }
++    }
++
++    var bufferBytes: Int { scratch.count * Self.chunk * 4 }
++
++    func next(_ rate: Double) -> SIMD2<Float>? {
++        guard tail < 3 else { return nil }
++        let t = Float(fraction)
++        let (a, b, c, d) = frames
++        let first = (c - a) * 0.5
++        let second = a - b * 2.5 + c * 2 - d * 0.5
++        let third = (d - a) * 0.5 + (b - c) * 1.5
++        let value = ((third * t + second) * t + first) * t + b
++        fraction += ratio * rate
++        while fraction >= 1, tail < 3 {
++            fraction -= 1
++            frames = (frames.1, frames.2, frames.3, pull())
++        }
++        return value
++    }
++
++    private func pull() -> SIMD2<Float> {
++        if used == filled { refill() }
++        guard used < filled else {
++            tail += 1
++            return .zero
++        }
++        defer { used += 1 }
++        let left = scratch[0][used]
++        guard clip.channels > 1 else { return SIMD2(left, left) }
++        let right = scratch[1][used]
++        return mono ? SIMD2(repeating: (left + right) * 0.5) : SIMD2(left, right)
++    }
++
++    private func refill() {
++        (used, filled) = (0, 0)
++        if cursor >= clip.sourceFrames {
++            guard loop, clip.sourceFrames > 0 else { return }
++            cursor = 0
++        }
++        let count = min(Self.chunk, clip.sourceFrames - cursor)
++        for channel in 0..<clip.channels { clip.read(channel: channel, from: cursor, count: count, into: &scratch[channel], at: 0) }
++        cursor += count
++        filled = count
++    }
++}
+diff --git a/Sources/LoomAudio/Portable/AudioMixerDefaults.swift b/Sources/LoomAudio/Portable/AudioMixerDefaults.swift
+new file mode 100644
+index 0000000..b83ea0f
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/AudioMixerDefaults.swift
+@@ -0,0 +1,12 @@
++#if LOOM_PORTABLE
++extension LoomAudioEngine {
++    public convenience init(offline: Bool) {
++        self.init(offline: offline, driver: LoomAudioMixer(offline: offline))
++    }
++}
++
++extension LoomAudio {
++    static func registerViews() {}
++    static func watchMemoryPressure() {}
++}
++#endif
+diff --git a/Sources/LoomAudio/Portable/AudioPlayback.swift b/Sources/LoomAudio/Portable/AudioPlayback.swift
+new file mode 100644
+index 0000000..10fe119
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/AudioPlayback.swift
+@@ -0,0 +1,44 @@
++import LoomSIMD
++import LoomUI
++
++enum LoomAudioVoiceKind {
++    case stereo, spatial, music
++}
++
++protocol LoomAudioPlayer: AnyObject {
++    var volume: Float { get set }
++    var pan: Float { get set }
++    var rate: Float { get set }
++    var position: SIMD3<Float> { get set }
++    var usesHRTF: Bool { get set }
++    var isPlaying: Bool { get }
++    var isAttached: Bool { get }
++    var bufferBytes: Int { get }
++    func load(_ clip: LoomAudioClip, loop: Bool, from offset: Double)
++    func play()
++    func pause()
++    func stop()
++    func service()
++}
++
++protocol LoomAudioGraph: AnyObject {
++    func attach()
++    func detach()
++    func setVolumes(master: Float, effects: Float, music: Float)
++    func setDistance(maximum: Float, rolloff: Float)
++    func setListener(_ listener: LoomAudioListener)
++    func makePlayer(_ kind: LoomAudioVoiceKind) -> LoomAudioPlayer
++}
++
++protocol LoomAudioDriver: AnyObject {
++    var failed: Bool { get }
++    var isRunning: Bool { get }
++    var reconfigured: (() -> Void)? { get set }
++    var resumed: (() -> Void)? { get set }
++    func makeGraph() -> LoomAudioGraph
++    func start() -> Bool
++    func pause()
++    func stop()
++    func isRendering() -> Bool
++    func renderOffline(_ frames: Int) -> Int?
++}
+diff --git a/Sources/LoomAudio/AudioPlugin.swift b/Sources/LoomAudio/Portable/AudioPlugin.swift
+similarity index 93%
+rename from Sources/LoomAudio/AudioPlugin.swift
+rename to Sources/LoomAudio/Portable/AudioPlugin.swift
+index 9fc7d91..e8bd128 100644
+--- a/Sources/LoomAudio/AudioPlugin.swift
++++ b/Sources/LoomAudio/Portable/AudioPlugin.swift
+@@ -6,12 +6,6 @@ import LoomSIMD
+ 
+ public enum LoomAudio {
+     private static var installed = false
+-    private static let memoryPressure: DispatchSourceMemoryPressure = {
+-        let source = DispatchSource.makeMemoryPressureSource(eventMask: [.warning, .critical], queue: .main)
+-        source.setEventHandler { LoomAudioLibrary.clearCache() }
+-        source.resume()
+-        return source
+-    }()
+ 
+     public static var soundLoader: ((_ name: String, _ completion: @escaping (Data?) -> Void) -> Void)?
+     public static var muted = false
+@@ -24,25 +18,21 @@ public enum LoomAudio {
+         Dictionary(uniqueKeysWithValues: LoomTrust.allCases.map { ($0, limit(LoomAudioTrustLimits($0))) })
+     }
+ 
+-    static func watchMemoryPressure() { _ = memoryPressure }
+-
+     public static func install() {
+         guard !installed else { return }
+         installed = true
+-        LoomPlugins.register { view, document in
+-            LoomAudioPlugin.applies(to: document) ? LoomAudioPlugin(view: view) : nil
+-        }
++        registerViews()
+         for f in LoomStandardLibrary.audio.functions {
+             let name = f.name
+             switch f.kind {
+             case .action:
+                 LoomStandardLibrary.pluginActions[name] = { args, call in
+-                    guard let view = call.origin as? LoomView, let p = view.plugin(LoomAudioPlugin.self) else { return }
++                    guard let p = (call.origin as? LoomAudioHost)?.audioPlugin else { return }
+                     p.perform(name, args)
+                 }
+             default:
+                 LoomStandardLibrary.scopedPluginQueries[name] = { args, origin in
+-                    (origin as? LoomView)?.plugin(LoomAudioPlugin.self)?.query(name, args) ?? .null
++                    (origin as? LoomAudioHost)?.audioPlugin?.query(name, args) ?? .null
+                 }
+             }
+         }
+@@ -61,7 +51,19 @@ public enum LoomAudio {
+     }
+ }
+ 
+-public final class LoomAudioPlugin: LoomViewPlugin {
++public protocol LoomAudioHost: LoomFrameDriver {
++    var trust: LoomTrust { get }
++    var runtime: LoomRuntime { get }
++    var bounds: CGRect { get }
++    var sounds: LoomAudioAssetSource? { get }
++    var spatialAudioSources: [LoomSpatialAudioSource] { get }
++    var loomIsVisible: Bool { get }
++    var audioPlugin: LoomAudioPlugin? { get }
++    func absoluteFrame(_ element: Element) -> CGRect
++    func element(withId id: String) -> Element?
++}
++
++public final class LoomAudioPlugin {
+     struct Emitter {
+         weak var element: Element?
+         var key: String
+@@ -88,7 +90,7 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+         document.functions.contains { $0.hasPrefix("audio.") } || document.nodes.contains { n in n.props.contains { $0.key == .sound || $0.key == .audio } }
+     }
+ 
+-    weak var view: LoomView?
++    weak var view: LoomAudioHost?
+     public let session: LoomAudioSession
+     let trust: LoomTrust
+     let limits: LoomAudioTrustLimits
+@@ -104,7 +106,7 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+     weak var listenerElement: Element?
+     weak var configElement: Element?
+     var stopFrames: (() -> Void)?
+-    var watchdog: DispatchSourceTimer?
++    var watchdog: (() -> Void)?
+     var missing: Set<String> = []
+     var nextEmitter = 0
+     var declaredMusic = ""
+@@ -112,7 +114,7 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+     var loading: [Int: Loading] = [:]
+     var nextLoading = 0
+ 
+-    init(view: LoomView, engine: LoomAudioEngine = .shared) {
++    public init(view: LoomAudioHost, engine: LoomAudioEngine = .shared) {
+         self.view = view
+         trust = view.trust
+         limits = LoomAudioTrustLimits(trust)
+@@ -133,22 +135,18 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+         }
+     }
+ 
+-    public static func attach(to view: LoomView, engine: LoomAudioEngine) -> LoomAudioPlugin {
+-        LoomAudioPlugin(view: view, engine: engine)
+-    }
+-
+     deinit {
+         stopFrames?()
+-        watchdog?.cancel()
++        watchdog?()
+         if let scope = heldScope {
+-            DispatchQueue.main.async { LoomAudioLibrary.release(scope: scope) }
++            LoomAudioTimers.shared.main { LoomAudioLibrary.release(scope: scope) }
+         }
+     }
+ 
+-    public func detach(_ view: LoomView) {
++    public func detach() {
+         stopFrames?()
+         stopFrames = nil
+-        watchdog?.cancel()
++        watchdog?()
+         watchdog = nil
+         loading.removeAll()
+         session.close()
+@@ -168,15 +166,14 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+         LoomAudioLibrary.release(scope: scope)
+     }
+ 
+-    public var renderOrder: Int { 1000 }
+-
+     var allowed: Bool {
+         guard !LoomAudio.muted else { return false }
+         if let source = view?.sounds { return source.audioAllowed }
+         return true
+     }
+ 
+-    public func didRender(_ view: LoomView) {
++    public func didRender() {
++        guard let view else { return }
+         spatial = view.spatialAudioSources
+         spatial3D = spatial.first { $0.spatialIs3D }
+         renderPass &+= 1
+@@ -380,11 +377,7 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+             stopFrames = view.loomFrames(maxFps: 60) { [weak self] _ in self?.tick() }
+         }
+         if watchdog == nil, session.hasActivity, !session.engine.offline {
+-            let timer = DispatchSource.makeTimerSource(queue: .main)
+-            timer.schedule(deadline: .now() + 0.25, repeating: 0.25, leeway: .milliseconds(50))
+-            timer.setEventHandler { [weak self] in self?.watch() }
+-            watchdog = timer
+-            timer.resume()
++            watchdog = LoomAudioTimers.shared.schedule(every: 0.25) { [weak self] in self?.watch() }
+         }
+     }
+ 
+@@ -408,7 +401,7 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+         session.reapIdle()
+         if !session.paused, session.needsUpdates, stopFrames == nil { schedule() }
+         if !session.needsOutput, !session.paused {
+-            watchdog?.cancel()
++            watchdog?()
+             watchdog = nil
+         }
+     }
+@@ -441,7 +434,7 @@ public final class LoomAudioPlugin: LoomViewPlugin {
+         if let clip = LoomAudioLibrary.registeredClip(name) ?? LoomAudioLibrary.cached(scope: "app", name: name) { return done(clip) }
+         guard let loader = LoomAudio.soundLoader else { return done(nil) }
+         loader(name) { data in
+-            DispatchQueue.main.async {
++            LoomAudioTimers.shared.main {
+                 guard let data else { return done(nil) }
+                 LoomAudioLibrary.load(scope: "app", name: name, data: data, limits: .standard, completion: done)
+             }
+diff --git a/Sources/LoomAudio/AudioEngine.swift b/Sources/LoomAudio/Portable/AudioSession.swift
+similarity index 55%
+rename from Sources/LoomAudio/AudioEngine.swift
+rename to Sources/LoomAudio/Portable/AudioSession.swift
+index c5d3a35..6b8ae26 100644
+--- a/Sources/LoomAudio/AudioEngine.swift
++++ b/Sources/LoomAudio/Portable/AudioSession.swift
+@@ -1,277 +1,7 @@
+-import AVFoundation
++import Foundation
+ import LoomCore
+-import LoomUI
+ import LoomSIMD
+-
+-struct LoomAudioInputs {
+-    private var free: [AVAudioNodeBus]
+-    private var count: Int
+-
+-    init(count: Int) {
+-        free = Array(0..<count)
+-        self.count = count
+-    }
+-
+-    var isFull: Bool { free.isEmpty }
+-
+-    mutating func takeHighest() -> AVAudioNodeBus {
+-        if free.isEmpty {
+-            free = Array(count..<count * 2)
+-            count *= 2
+-        }
+-        return free.removeLast()
+-    }
+-
+-    mutating func giveBack(_ bus: AVAudioNodeBus) {
+-        free.append(bus)
+-    }
+-}
+-
+-public final class LoomAudioEngine {
+-    public static let sampleRate = LoomAudioClip.outputRate
+-    static let stereoFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 2)!
+-    static let monoFormat = AVAudioFormat(standardFormatWithSampleRate: sampleRate, channels: 1)!
+-
+-    public static var shared = LoomAudioEngine(offline: false)
+-
+-    public let engine = AVAudioEngine()
+-    public let offline: Bool
+-    public private(set) var renderedFrames: Int = 0
+-    public private(set) var starts = 0
+-    public var idleStopSeconds = 4.0
+-    private struct Member { weak var session: LoomAudioSession? }
+-    private var members: [ObjectIdentifier: Member] = [:]
+-    var sessionCount: Int { members.count }
+-    private var idleTimer: DispatchSourceTimer?
+-    private var observer: NSObjectProtocol?
+-    private var renderBuffer: AVAudioPCMBuffer?
+-    var failed = false
+-    private var mainInputs = LoomAudioInputs(count: LoomAudioEngine.mainInputCount)
+-    private var serviced: [ObjectIdentifier: () -> Void] = [:]
+-    private var renderBaseline: UInt64?
+-    private struct PendingStart {
+-        let player: AVAudioPlayerNode
+-        let persists: Bool
+-        let began: Double
+-        let wanted: () -> Bool
+-    }
+-    private var pendingStarts: [PendingStart] = []
+-    private var startPoll: DispatchSourceTimer?
+-    private var pollsSlowly = false
+-    private var restarted = 0.0
+-    public private(set) var droppedStarts = 0
+-    static let mainInputCount = 32
+-    static let offlineChunk = 1024
+-    static let renderStallSeconds = 0.25
+-    static let startWaitSeconds = 2.0
+-    static let startRetrySeconds = 1.0
+-
+-    func join(_ session: LoomAudioSession) {
+-        members[ObjectIdentifier(session)] = Member(session: session)
+-    }
+-
+-    func leave(_ session: LoomAudioSession) {
+-        members[ObjectIdentifier(session)] = nil
+-        noteIdle()
+-    }
+-
+-    private var isNeeded: Bool { members.values.contains { $0.session?.needsOutput == true } }
+-
+-    func addService(_ owner: AnyObject, _ service: @escaping () -> Void) {
+-        guard offline else { return }
+-        serviced[ObjectIdentifier(owner)] = service
+-    }
+-
+-    func removeService(_ owner: AnyObject) {
+-        serviced[ObjectIdentifier(owner)] = nil
+-    }
+-
+-    private func serviceStreams() {
+-        for service in serviced.values { service() }
+-    }
+-
+-    func connectToMain(_ mixer: AVAudioMixerNode) -> AVAudioNodeBus {
+-        let growsWhileRendering = mainInputs.isFull && !offline && engine.isRunning
+-        if growsWhileRendering { engine.pause() }
+-        let bus = mainInputs.takeHighest()
+-        engine.connect(mixer, to: engine.mainMixerNode, fromBus: 0, toBus: bus, format: Self.stereoFormat)
+-        if growsWhileRendering { ensureRunning() }
+-        return bus
+-    }
+-
+-    func releaseMainBus(_ bus: AVAudioNodeBus) {
+-        mainInputs.giveBack(bus)
+-    }
+-
+-    public init(offline: Bool) {
+-        self.offline = offline
+-        if offline {
+-            do {
+-                try engine.enableManualRenderingMode(.offline, format: Self.stereoFormat, maximumFrameCount: 4096)
+-            } catch {
+-                failed = true
+-            }
+-        }
+-        _ = engine.mainMixerNode
+-        if !offline {
+-            observer = NotificationCenter.default.addObserver(forName: .AVAudioEngineConfigurationChange, object: engine, queue: .main) { [weak self] _ in
+-                self?.reconfigure()
+-            }
+-        }
+-    }
+-
+-    deinit {
+-        if let observer { NotificationCenter.default.removeObserver(observer) }
+-        idleTimer?.cancel()
+-        startPoll?.cancel()
+-        engine.stop()
+-    }
+-
+-    public var now: Double {
+-        offline ? Double(renderedFrames) / Self.sampleRate : LoomTraceClock.uptime()
+-    }
+-
+-    public var isRunning: Bool { engine.isRunning }
+-
+-    @discardableResult
+-    func ensureRunning() -> Bool {
+-        idleTimer?.cancel()
+-        idleTimer = nil
+-        if engine.isRunning { return true }
+-        guard !failed else { return false }
+-        engine.prepare()
+-        do {
+-            try engine.start()
+-            starts += 1
+-            renderBaseline = engine.outputNode.lastRenderTime.flatMap { $0.isHostTimeValid ? $0.hostTime : nil }
+-            return true
+-        } catch {
+-            return false
+-        }
+-    }
+-
+-    func outputIsRendering() -> Bool {
+-        guard engine.isRunning, let time = engine.outputNode.lastRenderTime, time.isHostTimeValid, time.hostTime != renderBaseline else {
+-            return false
+-        }
+-        renderBaseline = nil
+-        return AVAudioTime.seconds(forHostTime: mach_absolute_time()) - AVAudioTime.seconds(forHostTime: time.hostTime) < Self.renderStallSeconds
+-    }
+-
+-    func start(_ player: AVAudioPlayerNode, persists: Bool, wanted: @escaping () -> Bool) {
+-        if offline || (pendingStarts.isEmpty && outputIsRendering()) {
+-            player.play()
+-            return
+-        }
+-        pendingStarts.append(PendingStart(player: player, persists: persists, began: LoomTraceClock.uptime(), wanted: wanted))
+-        pollStarts(slowly: false)
+-    }
+-
+-    private func pollStarts(slowly: Bool) {
+-        guard startPoll == nil || pollsSlowly != slowly else { return }
+-        startPoll?.cancel()
+-        pollsSlowly = slowly
+-        let interval = slowly ? Self.startRetrySeconds : 0.004
+-        let timer = DispatchSource.makeTimerSource(queue: .main)
+-        timer.schedule(deadline: .now() + interval, repeating: interval)
+-        timer.setEventHandler { [weak self] in self?.servicePendingStarts() }
+-        startPoll = timer
+-        timer.resume()
+-    }
+-
+-    private func servicePendingStarts() {
+-        pendingStarts.removeAll { $0.player.engine !== engine || !$0.wanted() }
+-        if outputIsRendering() {
+-            let ready = pendingStarts
+-            pendingStarts.removeAll()
+-            for start in ready where start.wanted() { start.player.play() }
+-        }
+-        let now = LoomTraceClock.uptime(), stopped = !engine.isRunning
+-        let waiting = pendingStarts.count
+-        pendingStarts.removeAll { !$0.persists && (stopped || now - $0.began > Self.startWaitSeconds) }
+-        droppedStarts += waiting - pendingStarts.count
+-        guard !pendingStarts.isEmpty else {
+-            startPoll?.cancel()
+-            startPoll = nil
+-            return
+-        }
+-        if stopped, ensureRunning() { restarted = now }
+-        let latest = pendingStarts.reduce(restarted) { max($0, $1.began) }
+-        pollStarts(slowly: !engine.isRunning || now - latest > Self.startWaitSeconds)
+-    }
+-
+-    func noteIdle() {
+-        guard !offline, engine.isRunning, idleTimer == nil, !isNeeded else { return }
+-        let timer = DispatchSource.makeTimerSource(queue: .main)
+-        timer.schedule(deadline: .now() + idleStopSeconds)
+-        timer.setEventHandler { [weak self] in
+-            guard let self else { return }
+-            self.idleTimer = nil
+-            if !self.isNeeded { self.engine.pause() }
+-        }
+-        idleTimer = timer
+-        timer.resume()
+-    }
+-
+-    func noteBusy() {
+-        idleTimer?.cancel()
+-        idleTimer = nil
+-    }
+-
+-    func reconfigure() {
+-        let current = engine.isRunning ? starts : .max
+-        if isNeeded { ensureRunning() }
+-        for member in members.values { member.session?.restartSounds(startedBefore: current) }
+-    }
+-
+-    @discardableResult
+-    public func pump(frames: Int) -> Bool {
+-        guard offline, !failed else { return false }
+-        if !engine.isRunning {
+-            engine.prepare()
+-            guard (try? engine.start()) != nil else { return false }
+-        }
+-        let chunk = renderBuffer ?? AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: engine.manualRenderingMaximumFrameCount)!
+-        renderBuffer = chunk
+-        var done = 0
+-        while done < frames {
+-            let n = min(Int(engine.manualRenderingMaximumFrameCount), Self.offlineChunk, frames - done)
+-            guard (try? engine.renderOffline(AVAudioFrameCount(n), to: chunk)) == .success, chunk.frameLength > 0 else { return false }
+-            done += Int(chunk.frameLength)
+-            renderedFrames += Int(chunk.frameLength)
+-            serviceStreams()
+-        }
+-        return true
+-    }
+-
+-    public func render(frames: Int) -> AVAudioPCMBuffer? {
+-        guard offline, !failed else { return nil }
+-        if !engine.isRunning {
+-            engine.prepare()
+-            guard (try? engine.start()) != nil else { return nil }
+-        }
+-        let capacity = engine.manualRenderingMaximumFrameCount
+-        let out = AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: AVAudioFrameCount(frames))!
+-        let chunk = renderBuffer ?? AVAudioPCMBuffer(pcmFormat: engine.manualRenderingFormat, frameCapacity: capacity)!
+-        renderBuffer = chunk
+-        var done = 0
+-        while done < frames {
+-            let n = min(Int(capacity), Self.offlineChunk, frames - done)
+-            guard (try? engine.renderOffline(AVAudioFrameCount(n), to: chunk)) == .success else { return nil }
+-            let got = Int(chunk.frameLength)
+-            for c in 0..<Int(out.format.channelCount) {
+-                let src = chunk.floatChannelData![c], dst = out.floatChannelData![c]
+-                for i in 0..<got { dst[done + i] = src[i] }
+-            }
+-            done += got
+-            renderedFrames += got
+-            serviceStreams()
+-            if got == 0 { break }
+-        }
+-        out.frameLength = AVAudioFrameCount(done)
+-        return out
+-    }
+-}
++import LoomUI
+ 
+ public struct LoomAudioStats {
+     public var plays = 0
+@@ -286,8 +16,7 @@ public struct LoomAudioStats {
+ }
+ 
+ final class LoomAudioVoice {
+-    let player = AVAudioPlayerNode()
+-    let stream: LoomAudioStream
++    let player: LoomAudioPlayer
+     let spatial: Bool
+     var is3D = false
+     var active = false
+@@ -316,14 +45,14 @@ final class LoomAudioVoice {
+     var startRequest = 0
+     var engineStart = 0
+ 
+-    init(spatial: Bool, format: AVAudioFormat, offline: Bool) {
++    init(spatial: Bool, player: LoomAudioPlayer) {
+         self.spatial = spatial
+-        stream = LoomAudioStream(player: player, format: format, offline: offline)
++        self.player = player
+     }
+ 
+     func halt() {
+         startRequest += 1
+-        stream.stop()
++        player.stop()
+     }
+ }
+ 
+@@ -348,10 +77,7 @@ public final class LoomAudioSession {
+     private(set) var userPaused = false
+     private(set) var gamePaused = false
+     private(set) var hidden = false
+-    let mixer = AVAudioMixerNode()
+-    let effects = AVAudioMixerNode()
+-    let musicMixer = AVAudioMixerNode()
+-    var environment: AVAudioEnvironmentNode?
++    let graph: LoomAudioGraph
+     var voices: [LoomAudioVoice] = []
+     var decks: [LoomAudioVoice] = []
+     var deck = 0
+@@ -364,16 +90,8 @@ public final class LoomAudioSession {
+     var serial = 0
+     var attached = false
+     var closed = false
+-    var mainBus: AVAudioNodeBus = 0
+-    var mixerLinked = false
+-    var effectsLinked = false
+-    var musicLinked = false
+     static let voiceLimit = 32
+     static let deckCount = 2
+-    private var mixerInputs = LoomAudioInputs(count: 2)
+-    private var effectsInputs = LoomAudioInputs(count: LoomAudioSession.voiceLimit + 1)
+-    private var musicInputs = LoomAudioInputs(count: LoomAudioSession.deckCount)
+-    private var environmentInputs = LoomAudioInputs(count: LoomAudioSession.voiceLimit)
+     var pausedAt = 0.0
+     private var timelineNow: Double { paused ? pausedAt : engine.now }
+     public var position: ((AnyObject) -> SIMD3<Float>?)?
+@@ -381,13 +99,14 @@ public final class LoomAudioSession {
+ 
+     public init(engine: LoomAudioEngine = .shared) {
+         self.engine = engine
++        graph = engine.driver.makeGraph()
+         engine.join(self)
+         engine.addService(self) { [weak self] in self?.serviceStreams() }
+     }
+ 
+     private func load(_ v: LoomAudioVoice, _ clip: LoomAudioClip, loop: Bool, from offset: Double = 0) {
+         v.engineStart = engine.starts
+-        v.stream.start(clip, loop: loop, from: offset)
++        v.player.load(clip, loop: loop, from: offset)
+     }
+ 
+     private func startPlayer(_ v: LoomAudioVoice) {
+@@ -400,12 +119,12 @@ public final class LoomAudioSession {
+     }
+ 
+     private func serviceStreams() {
+-        for v in voices where v.active { v.stream.service() }
+-        for d in decks where d.active { d.stream.service() }
++        for v in voices where v.active { v.player.service() }
++        for d in decks where d.active { d.player.service() }
+     }
+ 
+     public var streamBufferBytes: Int {
+-        (voices + decks).reduce(0) { $0 + $1.stream.bufferBytes }
++        (voices + decks).reduce(0) { $0 + $1.player.bufferBytes }
+     }
+ 
+     deinit {
+@@ -422,16 +141,8 @@ public final class LoomAudioSession {
+         defer { engine.leave(self) }
+         engine.removeService(self)
+         guard attached else { return }
+-        let e = engine.engine
+-        for v in voices + decks {
+-            v.halt()
+-            e.detach(v.player)
+-        }
+-        if let environment { e.detach(environment) }
+-        e.detach(effects)
+-        e.detach(musicMixer)
+-        e.detach(mixer)
+-        if mixerLinked { engine.releaseMainBus(mainBus) }
++        for v in voices + decks { v.halt() }
++        graph.detach()
+         voices.removeAll()
+         decks.removeAll()
+         attached = false
+@@ -440,88 +151,34 @@ public final class LoomAudioSession {
+     func attach() -> Bool {
+         guard !closed else { return false }
+         if !attached {
+-            let e = engine.engine
+-            e.attach(mixer)
+-            e.attach(effects)
+-            e.attach(musicMixer)
++            graph.attach()
+             attached = true
+             applyVolumes()
++            applyDistance()
+         }
+         return engine.ensureRunning()
+     }
+ 
+-    private func linkEffects() {
+-        guard !effectsLinked else { return }
+-        effectsLinked = true
+-        engine.engine.connect(effects, to: mixer, fromBus: 0, toBus: mixerInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
+-        linkMixer()
+-    }
+-
+-    private func linkMusic() {
+-        guard !musicLinked else { return }
+-        musicLinked = true
+-        engine.engine.connect(musicMixer, to: mixer, fromBus: 0, toBus: mixerInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
+-        linkMixer()
+-    }
+-
+-    private func linkMixer() {
+-        guard !mixerLinked else { return }
+-        mixerLinked = true
+-        mainBus = engine.connectToMain(mixer)
+-    }
+-
+     func applyVolumes() {
+-        mixer.outputVolume = paused ? 0 : min(settings.master, settings.maxVolume)
+-        effects.outputVolume = settings.effects
+-        musicMixer.outputVolume = settings.music
++        graph.setVolumes(master: paused ? 0 : min(settings.master, settings.maxVolume), effects: settings.effects, music: settings.music)
+     }
+ 
+     public func update(settings new: Settings) {
+         let old = settings
+         settings = new
+         if attached { applyVolumes() }
+-        if let environment, old.range != new.range || old.rolloff != new.rolloff { configure(environment) }
++        if old.range != new.range || old.rolloff != new.rolloff { applyDistance() }
+         if old.hrtf != new.hrtf {
+-            for v in voices where v.spatial && v.is3D { v.player.renderingAlgorithm = new.hrtf ? .HRTFHQ : .equalPowerPanning }
++            for v in voices where v.spatial && v.is3D { v.player.usesHRTF = new.hrtf }
+         }
+     }
+ 
+-    private func configure(_ env: AVAudioEnvironmentNode) {
+-        let p = env.distanceAttenuationParameters
+-        p.distanceAttenuationModel = .inverse
+-        p.referenceDistance = 1
+-        p.maximumDistance = settings.range > 0 ? settings.range : 60
+-        p.rolloffFactor = max(0, settings.rolloff)
+-        env.reverbParameters.enable = false
+-    }
+-
+-    private func connectSpatial(_ player: AVAudioPlayerNode) {
+-        let e = engine.engine
+-        if let environment {
+-            e.connect(player, to: environment, fromBus: 0, toBus: environmentInputs.takeHighest(), format: LoomAudioEngine.monoFormat)
+-            return
+-        }
+-        let env = AVAudioEnvironmentNode()
+-        e.attach(env)
+-        e.connect(player, to: env, fromBus: 0, toBus: environmentInputs.takeHighest(), format: LoomAudioEngine.monoFormat)
+-        e.connect(env, to: effects, fromBus: 0, toBus: effectsInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
+-        linkEffects()
+-        configure(env)
+-        environment = env
+-        applyListener()
++    private func applyDistance() {
++        graph.setDistance(maximum: settings.range > 0 ? settings.range : 60, rolloff: max(0, settings.rolloff))
+     }
+ 
+     private func makeVoice(spatial: Bool) -> LoomAudioVoice {
+-        let v = LoomAudioVoice(spatial: spatial, format: spatial ? LoomAudioEngine.monoFormat : LoomAudioEngine.stereoFormat, offline: engine.offline)
+-        let e = engine.engine
+-        e.attach(v.player)
+-        if spatial {
+-            connectSpatial(v.player)
+-            v.player.renderingAlgorithm = .equalPowerPanning
+-        } else {
+-            e.connect(v.player, to: effects, fromBus: 0, toBus: effectsInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
+-            linkEffects()
+-        }
++        let v = LoomAudioVoice(spatial: spatial, player: graph.makePlayer(spatial ? .spatial : .stereo))
+         voices.append(v)
+         stats.voicesCreated += 1
+         return v
+@@ -602,8 +259,7 @@ public final class LoomAudioSession {
+         v.ends = loop ? .infinity : now + clip.duration / rate + 0.05
+         v.remaining = v.ends - now
+         if v.spatial {
+-            let algorithm: AVAudio3DMixingRenderingAlgorithm = spatial3D && settings.hrtf ? .HRTFHQ : .equalPowerPanning
+-            if v.is3D != spatial3D || v.player.renderingAlgorithm != algorithm { v.player.renderingAlgorithm = algorithm }
++            v.player.usesHRTF = spatial3D && settings.hrtf
+             v.is3D = spatial3D
+             v.player.rate = v.pitch
+         } else {
+@@ -705,12 +361,7 @@ public final class LoomAudioSession {
+     }
+ 
+     private func applyListener() {
+-        guard let environment else { return }
+-        let l = listener3D
+-        environment.listenerPosition = AVAudio3DPoint(x: l.position.x, y: l.position.y, z: l.position.z)
+-        environment.listenerVectorOrientation = AVAudio3DVectorOrientation(
+-            forward: AVAudio3DVector(x: l.forward.x, y: l.forward.y, z: l.forward.z),
+-            up: AVAudio3DVector(x: l.up.x, y: l.up.y, z: l.up.z))
++        graph.setListener(listener3D)
+         for v in voices where v.active && v.spatial && !v.is3D { place(v) }
+     }
+ 
+@@ -744,7 +395,7 @@ public final class LoomAudioSession {
+         let d = point - v.appliedPoint
+         guard !(simd_length_squared(d) < 1e-8) else { return }
+         v.appliedPoint = point
+-        v.player.position = AVAudio3DPoint(x: point.x, y: point.y, z: point.z)
++        v.player.position = point
+     }
+ 
+     public func update() {
+@@ -777,10 +428,7 @@ public final class LoomAudioSession {
+     }
+ 
+     private func makeDeck() -> LoomAudioVoice {
+-        let v = LoomAudioVoice(spatial: true, format: LoomAudioEngine.stereoFormat, offline: engine.offline)
+-        engine.engine.attach(v.player)
+-        engine.engine.connect(v.player, to: musicMixer, fromBus: 0, toBus: musicInputs.takeHighest(), format: LoomAudioEngine.stereoFormat)
+-        linkMusic()
++        let v = LoomAudioVoice(spatial: true, player: graph.makePlayer(.music))
+         decks.append(v)
+         return v
+     }
+diff --git a/Sources/LoomAudio/Portable/AudioTimers.swift b/Sources/LoomAudio/Portable/AudioTimers.swift
+new file mode 100644
+index 0000000..2fc60f5
+--- /dev/null
++++ b/Sources/LoomAudio/Portable/AudioTimers.swift
+@@ -0,0 +1,31 @@
++import Foundation
++
++public protocol LoomAudioScheduling: AnyObject {
++    func schedule(after seconds: Double, _ work: @escaping () -> Void) -> () -> Void
++    func schedule(every seconds: Double, _ work: @escaping () -> Void) -> () -> Void
++    func main(_ work: @escaping () -> Void)
++}
++
++public enum LoomAudioTimers {
++    public static var shared: LoomAudioScheduling = LoomAudioDispatchTimers()
++}
++
++final class LoomAudioDispatchTimers: LoomAudioScheduling {
++    func schedule(after seconds: Double, _ work: @escaping () -> Void) -> () -> Void {
++        start(seconds, repeating: .infinity, work)
++    }
++
++    func schedule(every seconds: Double, _ work: @escaping () -> Void) -> () -> Void {
++        start(seconds, repeating: seconds, work)
++    }
++
++    func main(_ work: @escaping () -> Void) { DispatchQueue.main.async(execute: work) }
++
++    private func start(_ delay: Double, repeating interval: Double, _ work: @escaping () -> Void) -> () -> Void {
++        let timer = DispatchSource.makeTimerSource(queue: .main)
++        timer.schedule(deadline: .now() + delay, repeating: interval, leeway: .milliseconds(interval >= 0.25 && interval.isFinite ? 50 : 0))
++        timer.setEventHandler(handler: work)
++        timer.resume()
++        return { timer.cancel() }
++    }
++}
+diff --git a/Tests/LoomAudioMixerTests/AudioMixerTests.swift b/Tests/LoomAudioMixerTests/AudioMixerTests.swift
+new file mode 100644
+index 0000000..8771369
+--- /dev/null
++++ b/Tests/LoomAudioMixerTests/AudioMixerTests.swift
+@@ -0,0 +1,132 @@
++import Foundation
++import LoomAudioPayload
++@testable import LoomAudio
++import LoomUI
++import XCTest
++
++final class AudioMixerTests: XCTestCase {
++    private let mixer = LoomAudioMixer(offline: true)
++    private lazy var engine = LoomAudioEngine(offline: true, driver: mixer)
++    private lazy var session = LoomAudioSession(engine: engine)
++
++    private func render(_ seconds: Double) -> (left: [Float], right: [Float]) {
++        var left: [Float] = [], right: [Float] = []
++        var remaining = Int(seconds * LoomAudioEngine.sampleRate)
++        while remaining > 0 {
++            let count = min(LoomAudioEngine.offlineChunk, remaining)
++            XCTAssertTrue(engine.pump(frames: count))
++            for index in 0..<count {
++                left.append(mixer.rendered[index * 2])
++                right.append(mixer.rendered[index * 2 + 1])
++            }
++            session.update()
++            remaining -= count
++        }
++        return (left, right)
++    }
++
++    private func level(_ samples: [Float]) -> Float {
++        (samples.reduce(0) { $0 + $1 * $1 } / Float(max(1, samples.count))).squareRoot()
++    }
++
++    private func crossings(_ samples: [Float]) -> Int { zip(samples, samples.dropFirst()).filter { $0 < 0 && $1 >= 0 }.count }
++
++    private func tone(_ name: String = "tone", hertz: Double = 440, seconds: Double = 1, rate: Int = 48000, amplitude: Float = 0.5) -> LoomAudioClip {
++        let samples = (0..<Int(seconds * Double(rate))).map { amplitude * Float(sin(2 * .pi * hertz * Double($0) / Double(rate))) }
++        return LoomAudioClip(name: name, samples: samples, channels: 1, sourceRate: rate)
++    }
++
++    func testASoundPlaysOnBothSidesAndEnds() {
++        XCTAssertTrue(session.play(tone(seconds: 0.5)))
++        let sound = render(0.5)
++        XCTAssertEqual(level(sound.left), 0.354, accuracy: 0.01)
++        XCTAssertEqual(sound.left, sound.right)
++        XCTAssertEqual(level(render(0.2).left), 0, accuracy: 0.001)
++        XCTAssertEqual(session.activeVoices, 0)
++    }
++
++    func testAClipAtAnotherRateKeepsItsPitchAndLength() {
++        session.play(tone(hertz: 1000, rate: 22050))
++        let sound = render(1.1).left
++        XCTAssertEqual(crossings(sound), 1000, accuracy: 2)
++        XCTAssertEqual(level(Array(sound[4800..<43200])), 0.354, accuracy: 0.01)
++        XCTAssertEqual(level(Array(sound[48100...])), 0, accuracy: 0.001)
++    }
++
++    func testPitchChangesTheFrequencyAndTheLength() {
++        session.play(tone(hertz: 500), pitch: 2)
++        let sound = render(1).left
++        XCTAssertEqual(crossings(Array(sound[..<24000])), 500, accuracy: 2)
++        XCTAssertEqual(level(Array(sound[24100...])), 0, accuracy: 0.001)
++    }
++
++    func testPanMovesASoundToOneSide() {
++        session.play(tone(), pan: 1)
++        let sound = render(0.2)
++        XCTAssertEqual(level(sound.left), 0, accuracy: 0.001)
++        XCTAssertEqual(level(sound.right), 0.354, accuracy: 0.01)
++    }
++
++    func testAPositionalSoundFollowsTheListener() {
++        session.setListener3D(LoomAudioListener(position: .zero, forward: SIMD3(0, 0, -1), up: SIMD3(0, 1, 0)))
++        session.play(tone("near", seconds: 2), at: SIMD3(1, 0, 0), spatial3D: true)
++        let right = render(0.2)
++        XCTAssertGreaterThan(level(right.right), 0.3)
++        XCTAssertLessThan(level(right.left), 0.01)
++        session.setListener3D(LoomAudioListener(position: SIMD3(5, 0, 0), forward: SIMD3(0, 0, -1), up: SIMD3(0, 1, 0)))
++        _ = render(0.05)
++        let left = render(0.2)
++        XCTAssertLessThan(level(left.right), 0.01)
++        XCTAssertEqual(level(left.left), 0.354 / 4, accuracy: 0.01)
++    }
++
++    func testALoopHasNoGapOrClick() {
++        session.play(tone(hertz: 480, seconds: 0.1), key: "loop", loop: true)
++        let sound = render(1).left
++        let largest = zip(sound, sound.dropFirst()).map { abs($1 - $0) }.max() ?? 1
++        XCTAssertLessThan(largest, 0.5 * 2 * .pi * 480 / 48000 * 1.05)
++        XCTAssertEqual(level(sound), 0.354, accuracy: 0.005)
++        session.stop(key: "loop", fade: 0.1)
++        _ = render(0.2)
++        XCTAssertEqual(level(render(0.1).left), 0)
++        XCTAssertFalse(session.isPlaying("loop"))
++    }
++
++    func testMusicCrossfades() {
++        session.playMusic(tone("first", hertz: 300, seconds: 4), fade: 0)
++        XCTAssertEqual(level(render(0.2).left), 0.354, accuracy: 0.01)
++        session.playMusic(tone("second", hertz: 900, seconds: 4), fade: 0.5)
++        _ = render(0.6)
++        let after = render(0.5).left
++        XCTAssertEqual(crossings(after), 450, accuracy: 2)
++        XCTAssertEqual(level(after), 0.354, accuracy: 0.01)
++        XCTAssertEqual(session.currentMusic, "second")
++    }
++
++    func testPauseKeepsThePlaceOfASound() {
++        session.play(tone(seconds: 0.4))
++        _ = render(0.2)
++        session.setUserPaused(true)
++        XCTAssertEqual(level(render(1).left), 0)
++        session.setUserPaused(false)
++        XCTAssertGreaterThan(level(render(0.15).left), 0.3)
++        _ = render(0.1)
++        XCTAssertEqual(level(render(0.1).left), 0, accuracy: 0.001)
++    }
++
++    func testManySoundsStayInRange() {
++        for index in 0..<16 { session.play(tone("t\(index)", amplitude: 0.9), limit: 16) }
++        let sound = render(0.2).left
++        XCTAssertLessThanOrEqual(sound.map(abs).max() ?? 2, 1)
++        session.close()
++        XCTAssertEqual(level(render(0.1).left), 0)
++    }
++
++    func testWithoutADeviceSoundsAreSilentAndLoopsStayWanted() {
++        let live = LoomAudioEngine(offline: false, driver: LoomAudioMixer(offline: false))
++        let session = LoomAudioSession(engine: live)
++        XCTAssertFalse(session.play(tone()))
++        XCTAssertFalse(live.isRunning)
++        session.close()
++    }
++}
+diff --git a/Tests/LoomAudioTests/AudioEngineTests.swift b/Tests/LoomAudioTests/AudioEngineTests.swift
+index b8b8be6..57a5f21 100644
+--- a/Tests/LoomAudioTests/AudioEngineTests.swift
++++ b/Tests/LoomAudioTests/AudioEngineTests.swift
+@@ -45,6 +45,8 @@ final class AudioEngineTests: XCTestCase {
+         engine.engine.outputConnectionPoints(for: node, outputBus: 0).first?.bus
+     }
+ 
++    func inputBus(_ player: LoomAudioPlayer) -> AVAudioNodeBus? { (player as? LoomAudioNodePlayer).flatMap { inputBus($0.node) } }
++
+     func testAMixerInUseNeverGetsAHigherInputBus() {
+         session.settings.maxVoices = 40
+         let clip = tone(0.5)
+diff --git a/Tests/LoomAudioTests/AudioNodeAccess.swift b/Tests/LoomAudioTests/AudioNodeAccess.swift
+new file mode 100644
+index 0000000..f3b6622
+--- /dev/null
++++ b/Tests/LoomAudioTests/AudioNodeAccess.swift
+@@ -0,0 +1,14 @@
++import AVFoundation
++@testable import LoomAudio
++
++extension LoomAudioEngine {
++    var engine: AVAudioEngine { nodes!.engine }
++}
++
++extension LoomAudioSession {
++    private var nodes: LoomAudioNodeGraph { graph as! LoomAudioNodeGraph }
++    var mixer: AVAudioMixerNode { nodes.mixer }
++    var effects: AVAudioMixerNode { nodes.effects }
++    var musicMixer: AVAudioMixerNode { nodes.musicMixer }
++    var environment: AVAudioEnvironmentNode? { nodes.environment }
++}
+diff --git a/docs/architecture.md b/docs/architecture.md
+index 10f4a7d..9885876 100644
+--- a/docs/architecture.md
++++ b/docs/architecture.md
+@@ -58,7 +58,7 @@ A host that ships compiled documents separately from its app, such as a screen-u
+ | `Loom2D`, `LoomDeformables` | 2D rigid bodies and deformable bodies for `Physics { }` ([physics.md](physics.md), [loom2d.md](loom2d.md)). |
+ | `Loom3D`, `Loom3DPhysics`, `LoomGLTF`, `LoomModelPayload` | Metal 3D scenes, 3D rigid bodies, glTF import and the model payload ([loom3d.md](loom3d.md), [loom3d-physics.md](loom3d-physics.md), [3d-models.md](3d-models.md)). |
+ | `LoomGame` | Fixed-step clock, game camera and the other game primitives ([game-core.md](game-core.md)). |
+-| `LoomAudio`, `LoomAudioPayload` | Sound effects, music, positional sound and the audio payload ([audio.md](audio.md)). On Linux and Windows `LoomAudio` is `Sources/LoomAudio/Portable`: clips, their cache, the synthesiser, placement and configuration, without playback. |
++| `LoomAudio`, `LoomAudioPayload` | Sound effects, music, positional sound and the audio payload ([audio.md](audio.md)). On Linux and Windows `LoomAudio` is `Sources/LoomAudio/Portable` with its own mixer; the host supplies the output device. |
+ | `LoomAssetCore`, `LoomAssetServer`, `LoomCMSVerifierServer`, `LoomServiceSandbox`, `LoomAssetClient`, `LoomAssetWire`, `LoomPayloadTransport` | Parsing of plugin archives, metadata, stored values and signatures in a sandboxed helper process, the app-side client and the wire formats between them ([security.md](security.md)). |
+ 
+ Nothing in `LoomCore` or `LoomUI` depends on the physics, 3D or audio modules (`LoomCore` uses only the game data types of `LoomGame`, such as pixel art and tilemaps); they register themselves with the runtime when a host installs them (for example `Loom2D.install()`).
+diff --git a/docs/audio.md b/docs/audio.md
+index 92d7ada..6f3a4a2 100644
+--- a/docs/audio.md
++++ b/docs/audio.md
+@@ -5,7 +5,7 @@ Read it when a document plays sound, when you tune voices or spatial audio, or w
+ 
+ Related pages: [Game core](game-core.md) (game loop and pause), [Loom3D](loom3d.md) (the camera as listener), [Security model](security.md) (trust levels).
+ 
+-`LoomAudio` is a SwiftPM target in this package built on `AVAudioEngine`. The code in `Sources/LoomAudio/Portable` uses no Apple framework and is the whole target on Linux and Windows: clips and their cache, the built-in synthesiser, the pan and attenuation of positional voices, and the parsing of `.audio(...)` with its trust limits and volume overrides. `LoomAudioPayload` is the PCM payload format that untrusted audio is decoded into; it depends only on the bounds-checked byte readers of the dependency-free `LoomWireBytes` module. The host installs `LoomAudio` once with `LoomAudio.install()`, next to `Loom2D.install()` and `Loom3D.install()`.
++`LoomAudio` is a SwiftPM target in this package. It plays through `AVAudioEngine` on macOS and through its own mixer on Linux and Windows (see [Linux and Windows](#linux-and-windows)). The code in `Sources/LoomAudio/Portable` uses no Apple framework and is the whole target on Linux and Windows: sessions, voices, music and the mixer, clips and their cache, the built-in synthesiser, the pan and attenuation of positional voices, and the parsing of `.audio(...)` with its trust limits and volume overrides. `LoomAudioPayload` is the PCM payload format that untrusted audio is decoded into; it depends only on the bounds-checked byte readers of the dependency-free `LoomWireBytes` module. The host installs `LoomAudio` once with `LoomAudio.install()`, next to `Loom2D.install()` and `Loom3D.install()`.
+ 
+ ## Syntax
+ 
+@@ -42,6 +42,16 @@ on key(code, down) { if code == "space" && down { audio.play("builtin:jump", 0.8
+ - Pause: `.audio(paused: true)`, `audio.pause()`, a paused `Physics` / `Scene3D`, and the view being hidden or off screen all pause the session's players; one-shot end times and fades are shifted so they resume where they were. The engine stops itself 4 s after no session needs it (idle, paused and closed sessions do not) and restarts on demand or after a configuration change (a device switch). Loops and music that cannot start yet, because the output does not render or the engine cannot run, stay wanted and are retried every second; one-shots are dropped after 2 s. `audio.stop`, `audio.stopAll`, `audio.set` and a newer `audio.start` of the same key also apply to a sound that is still loading.
+ - `LoomAudio.muted` silences every session (the editor and screenshot tools set it).
+ 
++## Linux and Windows
++
++The portable build has the same session, voices, music, limits and plugin. `LoomAudioDriver`, `LoomAudioGraph` and `LoomAudioPlayer` are the boundary to the output: `AudioNodes.swift` implements them with `AVAudioEngine`, `AudioMixer.swift` in plain Swift.
++
++- `LoomAudioMixer` mixes every session into interleaved 48 kHz stereo Float32, resamples clips with cubic interpolation and ramps gains over 256 frames so that changes don't click.
++- A host sets `LoomAudioMixer.makeDevice` to a `LoomAudioDevice` and calls `render(into:)` from the device's own thread, not from a real-time callback, because the mixer takes a lock. It calls `deviceLost()` on the main thread when the output goes away.
++- `LoomAudioTimers.shared` supplies timers and main-thread calls. Replace it when the host does not run the main dispatch queue.
++- The view implements `LoomAudioHost`, owns a `LoomAudioPlugin` and calls `didRender()` after each layout. LoomDesktop does this in `DocumentAudio.swift` and plays through `cpal`.
++- Differences from macOS: `spatial: .hrtf` uses the same panning as `.panning`, and pitch is limited only by the session.
++
+ ## Limits
+ 
+ | | untrusted | user | app |
+@@ -85,7 +95,8 @@ At runtime the package's payloads are the view's `sounds` (`LoomAudioAssetSource
+ 
+ - `swift test --filter LoomAudioPayloadTests`: portable WAVE import, format and sample validation, and budget boundaries.
+ - `swift test --filter LoomTests.Audio`: the portable part on macOS, Linux and Windows: clip validation and reads, the cache (scopes, budgets, eviction order, shared loads), placement, configuration parsing and the built-in sounds.
+-- `swift test --filter LoomAudioTests` at the repository root: payload format and fuzzing, the engine in offline manual rendering (voices, limits, stealing, pan, pitch, 3D attenuation, crossfades, pause and hide, allocation-free updates, sessions created while the engine runs), the plugin (emitters, triggers, trust, listener, pause with the game loop), the compiler and the gallery pages.
++- `swift test --filter LoomAudioMixerTests`: the portable mixer rendered offline.
++- `swift test --filter LoomAudioTests` at the repository root on macOS: payload format and fuzzing, the engine in offline manual rendering (voices, limits, stealing, pan, pitch, 3D attenuation, crossfades, pause and hide, allocation-free updates, sessions created while the engine runs), the plugin (emitters, triggers, trust, listener, pause with the game loop), the compiler and the gallery pages.
+ - `swift run -c release loomaudiobench` at the repository root renders an offline engine with N voices and reports the per-frame `update()` cost, the render cost and steady-state allocations.
+ - Demo gallery ([tools/demo.md](tools/demo.md)), Audio section: **Sound effects**, **Music and crossfades**, **Positional sound in 2D**, **Positional sound in 3D**, **Pause with the game**.
+ 
+-- 
+2.43.0
+
+
+From 4b01d2997708a2750197261bf91da4dfd8df793f Mon Sep 17 00:00:00 2001
+From: Asofwar <7397608+Asofwar@users.noreply.github.com>
+Date: Wed, 23 Dec 2026 02:51:57 +0000
+Subject: [PATCH 2/2] Build LoomDesktop with PlatformServices on Linux again
+
+---
+ Devkit/desktop/Package.swift | 2 --
+ 1 file changed, 2 deletions(-)
+
+diff --git a/Devkit/desktop/Package.swift b/Devkit/desktop/Package.swift
+index 625848c..4c128ea 100644
+--- a/Devkit/desktop/Package.swift
++++ b/Devkit/desktop/Package.swift
+@@ -81,9 +81,7 @@ if let rust = Context.environment["LOOM_ANDROID"] {
+         target.swiftSettings = (target.swiftSettings ?? []) + [.define("LOOM_PLATFORM_SERVICES")]
+         target.dependencies.append(.product(name: "PlatformServices", package: "PlatformServices"))
+         if target.name == "LoomDesktop" { target.dependencies.append("WindowsClipboard") }
+-        #if os(Windows)
+         target.dependencies.append(.product(name: "PlatformWindows", package: "PlatformServices"))
+-        #endif
+     }
+     #if os(Linux)
+     let linux: [Target.Dependency] = ["CLoomHost", "HostInput", .product(name: "PlatformServices", package: "PlatformServices"), .product(name: "PlatformLinux", package: "PlatformServices")]
+-- 
+2.43.0
+
