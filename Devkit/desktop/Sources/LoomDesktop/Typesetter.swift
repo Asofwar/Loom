@@ -17,6 +17,18 @@ struct Span: Hashable {
         lhs.face == rhs.face && lhs.flags == rhs.flags && lhs.legacyStrike == rhs.legacyStrike && lhs.ink == rhs.ink && lhs.gap == rhs.gap
             && lhs.kern == rhs.kern && lhs.attachment == rhs.attachment && lhs.text.utf8.elementsEqual(rhs.text.utf8)
     }
+
+    static func sharedLength(_ spans: [Span], _ others: [Span]) -> Int {
+        var length = 0
+        for (span, other) in zip(spans, others) {
+            guard span != other else { length += span.text.utf16.count; continue }
+            var styled = other
+            styled.text = span.text
+            guard styled == span else { break }
+            return length + zip(span.text.utf16, other.text.utf16).prefix { $0 == $1 }.count
+        }
+        return length
+    }
 }
 
 final class TextBlock {
@@ -29,7 +41,7 @@ final class TextBlock {
     let height: Double
     let ascent: Double
     let descent: Double
-    let lineMetrics: [LoomLineMetrics]
+    var lineMetrics: LazyMapSequence<[LoomClusterBreaker.Measurer.Line], LoomLineMetrics> { flowed.lazy.map(\.metrics) }
     let quotes: [QuoteBox]
     private(set) var strikes: [(line: Int, rect: CGRect, ink: Ink)] = []
     private let insets: [Double]
@@ -37,10 +49,19 @@ final class TextBlock {
     private let bounds: [Range<Int>]
     private let rightToLeft: [Bool]
     private let fillsWidth: Bool
+    private let source: Typesetter.Key?
+    private let flowed: [LoomClusterBreaker.Measurer.Line]
     let runsRightToLeft: Bool
     var stamp = 0
 
-    fileprivate init(_ key: Typesetter.Key, titles: [TextBlock?], shaper: HostTextShaper) {
+    private func linesKept(in key: Typesetter.Key) -> ArraySlice<LoomClusterBreaker.Measurer.Line> {
+        guard let source, key.keepsLines, key.width == source.width, key.lineHeight == source.lineHeight, key.base == source.base else { return [] }
+        let shared = Span.sharedLength(key.spans, source.spans)
+        let changed = flowed.lastIndex { $0.characterRange.location <= shared } ?? 0
+        return flowed.prefix(max(0, changed - 1))
+    }
+
+    fileprivate init(_ key: Typesetter.Key, titles: [TextBlock?], shaper: HostTextShaper, after previous: TextBlock? = nil) {
         let text = LoomClusterText(key.spans.map { span in
             .init(span.text, style: shaper.style(span.face, italic: span.flags & 1 != 0, kern: span.kern, attachment: span.attachment, gap: span.gap))
         }, shaper: shaper)
@@ -58,7 +79,10 @@ final class TextBlock {
         height = Double(grid.advance)
         let width = CGFloat(key.width), shortens = key.truncation == .middle || key.truncation == .start
         let limit = key.limit > 0 ? key.limit : shortens ? 1 : Int.max
-        let breaker = text.breaker()
+        let kept = previous?.linesKept(in: key) ?? []
+        let next = kept.last.map { NSMaxRange($0.characterRange) } ?? 0
+        let start = text.independentStart(before: next)
+        let breaker = text.breaker(from: start ?? 0)
         let measurer = LoomClusterBreaker.Measurer(breaker)
         func last(_ start: Int, _ count: Int, _ room: CGFloat) -> (line: LoomClusterBreaker.Measurer.Line, source: LoomClusterBreaker.Measurer.Line, isCut: Bool) {
             measurer.lastLine(at: start, count: count, width: room, truncation: key.truncation.cut) {
@@ -69,6 +93,7 @@ final class TextBlock {
         var origins: [CGPoint], size: CGSize
         if key.quotes.isEmpty {
             var flow = LoomTextFlow<LoomClusterBreaker.Measurer.Line>(grid: grid, width: width)
+            if start != nil { flow.reuse(kept, next: next) }
             flow.wrap(measurer, breakWidth: key.truncation == .balance && limit == .max ? measurer.balancedWidth(width) : width,
                       indent: CGFloat(min(key.indent, max(0, key.width - 1))), limit: limit, clips: key.truncation == .clip) { start, count, room in
                 let fitted = last(start, count, room)
@@ -134,8 +159,9 @@ final class TextBlock {
         fillsWidth = key.editing
         runsRightToLeft = flowed.contains(where: \.flowsRightToLeft)
         self.size = size
+        source = key.keepsLines ? key : nil
+        self.flowed = flowed
         lines = bounds.count
-        lineMetrics = flowed.map(\.metrics)
         baselines = origins.map { Double($0.y) }
         insets = origins.map { Double($0.x) }
         let middle = key.quotes.isEmpty ? grid.baseline(0) - grid.advance / 2 : CGFloat(ascent - descent) / 2
@@ -253,6 +279,10 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         var editing = false
         var natural = false
         var secret = false
+
+        var keepsLines: Bool {
+            limit == 0 && indent == 0 && quotes.isEmpty && !editing && !secret && (truncation == .end || truncation == .clip)
+        }
     }
 
     struct Content {
@@ -329,14 +359,14 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         return format.range(of: "%@").map { format.replacingCharacters(in: $0, with: text) } ?? text
     }
 
-    func block(_ key: Key) -> TextBlock {
+    func block(_ key: Key, after previous: TextBlock? = nil) -> TextBlock {
         if key.secret { return shaper.withoutRemembering { TextBlock(key, titles: [], shaper: shaper) } }
         if let known = blocks[key] {
             known.stamp = frame
             return known
         }
         let titles = key.quotes.map { $0.title.map { block(Key(spans: [$0], width: .infinity, limit: 1)) } }
-        let made = TextBlock(key, titles: titles, shaper: shaper)
+        let made = TextBlock(key, titles: titles, shaper: shaper, after: previous)
         made.stamp = frame
         blocks[key] = made
         return made
@@ -501,10 +531,10 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
         return Content(spans: spans, marks: marks, backgrounds: backgrounds, quotes: quoted(rich, spec), pictures: pictures)
     }
 
-    func block(_ e: Element, content: Content, width: CGFloat) -> TextBlock {
+    func block(_ e: Element, content: Content, width: CGFloat, after previous: TextBlock? = nil) -> TextBlock {
         let s = e.style
         return block(Key(spans: content.spans, quotes: content.quotes, width: width.isFinite ? Double(width) : .infinity, limit: s.lineLimit, truncation: Truncation(s.truncation),
-                         indent: Double(s.firstLineIndent), lineHeight: content.lineHeight, base: content.base, natural: s.naturalTextAlignment, secret: content.secret))
+                         indent: Double(s.firstLineIndent), lineHeight: content.lineHeight, base: content.base, natural: s.naturalTextAlignment, secret: content.secret), after: previous)
     }
 
     func marks(_ e: Element, at local: CGPoint, slop: CGFloat = 0) -> [Mark] {
@@ -520,7 +550,7 @@ final class Typesetter: TextMeasurer, LoomSpanTextLayout {
     func block(_ e: Element, width: CGFloat) -> TextBlock { block(e, text(e), width: width) }
 
     func block(_ e: Element, _ text: ElementText, width: CGFloat) -> TextBlock {
-        let made = text.block(width: width) { block(e, content: text.content, width: width) }
+        let made = text.block(width: width) { block(e, content: text.content, width: width, after: text.measured) }
         keep(made)
         return made
     }

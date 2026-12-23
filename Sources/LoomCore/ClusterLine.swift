@@ -361,17 +361,17 @@ public struct LoomClusterBreaker {
         }
     }
 
-    fileprivate init(_ text: LoomClusterText, lineBreaks: [Int]?) {
+    fileprivate init(_ text: LoomClusterText, from start: Int, tail: String, lineBreaks: [Int]?) {
         self.text = text
         let source = text.string as NSString
         self.source = source
-        let units = Array(text.string.utf16)
-        let clusters = text.clusters(in: NSRange(location: 0, length: source.length), source: source, units: units)
+        let units = Array(tail.utf16)
+        let clusters = text.clusters(in: NSRange(location: start, length: units.count), source: source, known: (tail, units))
         self.clusters = clusters
-        length = source.length
-        let scalars = lineBreaks == nil ? clusters.map { Self.scalar(in: units, at: NSMaxRange($0.range) - 1) } : []
+        length = start + units.count
+        let scalars = lineBreaks == nil ? clusters.map { Self.scalar(in: units, at: NSMaxRange($0.range) - start - 1) } : []
         let isHardBreak = lineBreaks == nil ? scalars.map(Self.isHardBreak) : clusters.map {
-            Self.isHardBreak(UInt32(units[NSMaxRange($0.range) - 1]))
+            Self.isHardBreak(UInt32(units[NSMaxRange($0.range) - start - 1]))
         }
         var paragraphs: [(end: Int, isRightToLeft: Bool)] = []
         var direction = LoomClusterLine.Direction.neutral
@@ -387,7 +387,7 @@ public struct LoomClusterBreaker {
         if let lineBreaks {
             var next = 0
             breaks = clusters.map { cluster in
-                let end = NSMaxRange(cluster.range)
+                let end = NSMaxRange(cluster.range) - start
                 while next < lineBreaks.count, lineBreaks[next] < end { next += 1 }
                 return next < lineBreaks.count && lineBreaks[next] == end
             }
@@ -548,9 +548,46 @@ public struct LoomClusterText {
 
     public var firstFont: LoomFont? { styles.first?.font }
 
-    public func breaker() -> LoomClusterBreaker {
-        LoomClusterBreaker(self, lineBreaks: shaper.lineBreaks(in: string))
+    public func breaker(from start: Int = 0) -> LoomClusterBreaker {
+        let tail = start == 0 ? string : String(string[string.utf16.index(string.startIndex, offsetBy: start)...])
+        return LoomClusterBreaker(self, from: start, tail: tail, lineBreaks: shaper.lineBreaks(in: tail))
     }
+
+    public func independentStart(before location: Int) -> Int? {
+        guard location > 0, location < length else { return nil }
+        let bytes = string.utf8
+        let end = string.utf16.index(string.startIndex, offsetBy: location)
+        var paragraph = end
+        while paragraph > bytes.startIndex, !Self.endsLine(bytes, before: paragraph) { bytes.formIndex(before: &paragraph) }
+        guard Self.startsLeftToRight(string.unicodeScalars[paragraph..<end]) else { return nil }
+        let first = string.utf16.distance(from: string.startIndex, to: paragraph)
+        var run = runs.orderedFirstIndex { $0.range.location > location } - 1
+        while run > 0, runs[run].range.location > first {
+            if let letter = runs[run].text.utf16.first, Self.isLeftToRightLetter(letter), runs[run - 1].text.utf8.last == 0x20,
+               !styles[run - 1].shapes(like: styles[run]) { return runs[run].range.location }
+            run -= 1
+        }
+        guard first > 0, bytes[bytes.index(before: paragraph)] == 0x0A,
+              first == 1 || bytes[bytes.index(paragraph, offsetBy: -2)] != 0x0D else { return nil }
+        return first
+    }
+
+    private static func endsLine(_ bytes: String.UTF8View, before index: String.Index) -> Bool {
+        let last = bytes.index(before: index)
+        switch bytes[last] {
+        case 0x0A...0x0D: return true
+        case 0x85: return last > bytes.startIndex && bytes[bytes.index(before: last)] == 0xC2
+        case 0xA8, 0xA9: return bytes[..<last].suffix(2).elementsEqual([0xE2, 0x80])
+        default: return false
+        }
+    }
+
+    private static func startsLeftToRight(_ scalars: Substring.UnicodeScalarView) -> Bool {
+        guard let first = scalars.first(where: { !$0.isASCII || $0.properties.isAlphabetic }), first.value <= 0xFFFF else { return false }
+        return isLeftToRightLetter(UInt16(first.value))
+    }
+
+    private static func isLeftToRightLetter(_ unit: UInt16) -> Bool { unit < 0x530 && isLetter(unit) }
 
     fileprivate func shapesAlike(_ first: Int, _ second: Int) -> Bool {
         first == second ? styles[first].attachment == nil : styles[first].shapes(like: styles[second])
@@ -563,9 +600,9 @@ public struct LoomClusterText {
         return runs.count == 1 ? self.runs[runs.lowerBound].text : self.runs[runs].map(\.text).joined()
     }
 
-    fileprivate func clusters(in selection: NSRange, source: NSString, units supplied: [UInt16]? = nil) -> [LoomClusterLine.Cluster] {
-        let selected = selection.length == length ? string : source.substring(with: selection)
-        let units = supplied ?? Array(selected.utf16)
+    fileprivate func clusters(in selection: NSRange, source: NSString, known: (text: String, units: [UInt16])? = nil) -> [LoomClusterLine.Cluster] {
+        let selected = known?.text ?? (selection.length == length ? string : source.substring(with: selection))
+        let units = known?.units ?? Array(selected.utf16)
         var clusters: [LoomClusterLine.Cluster] = []
         clusters.reserveCapacity(selection.length)
         func append(_ range: NSRange, advance: CGFloat, isRightToLeft: Bool, style: Int) {

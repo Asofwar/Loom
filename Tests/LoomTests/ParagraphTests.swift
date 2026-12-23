@@ -62,6 +62,60 @@ final class ParagraphTests: XCTestCase {
         return result
     }
 
+    func testABreakerOfTheEndMatchesTheWholeText() throws {
+        let plain = LoomClusterStyle(font: font), wide = LoomClusterStyle(font: font, kern: 2)
+        let parts: [(String, LoomClusterStyle)] = [
+            ("one two three ", plain), ("four five ", wide), ("six seven", plain), ("eight ", wide), ("(nine) ten\n", plain), ("eleven ", plain),
+            ("twelve \u{05D0}\u{05D1} ", wide), ("thirteen fourteen\r\n", plain), ("fifteen ", wide), ("sixteen", plain),
+        ]
+        let recording = RecordingShaper()
+        let content = LoomClusterText(parts.map { .init($0.0, style: $0.1) }, shaper: recording)
+        let whole = content.breaker()
+        let text = content.string as NSString
+        var found: Set<Int> = []
+        for location in 0 ... content.length {
+            guard let start = content.independentStart(before: location) else { continue }
+            XCTAssertLessThanOrEqual(start, location)
+            found.insert(start)
+            _ = recording.taken()
+            let tail = content.breaker(from: start)
+            XCTAssertEqual(recording.taken().joined(), text.substring(from: start))
+            XCTAssertEqual(tail.length, whole.length)
+            for width in stride(from: CGFloat(20), to: 300, by: 37) {
+                var place = location
+                while place < content.length {
+                    let count = whole.count(at: place, width: width)
+                    XCTAssertEqual(tail.count(at: place, width: width), count)
+                    guard count > 0 else { break }
+                    let line = tail.line(at: place, count: count), known = whole.line(at: place, count: count)
+                    XCTAssertEqual(line.characterRange, known.characterRange)
+                    XCTAssertEqual(line.metrics, known.metrics)
+                    XCTAssertEqual(line.containsRightToLeft, known.containsRightToLeft)
+                    place += count
+                }
+            }
+        }
+        XCTAssertEqual(found.sorted().map { String(text.substring(from: $0).prefix { $0.isLetter }) }, ["four", "six", "eleven", "twelve", "thirteen", "sixteen"])
+    }
+
+    func testOnlyALeftToRightParagraphIsBrokenFromItsMiddle() {
+        let plain = LoomClusterStyle(font: font), wide = LoomClusterStyle(font: font, kern: 2)
+        func start(_ first: String, _ second: String, before location: Int) -> Int? {
+            LoomClusterText([.init(first, style: plain), .init(second, style: wide)], shaper: shaper).independentStart(before: location)
+        }
+        XCTAssertEqual(start("some words ", "and more", before: 14), 11)
+        XCTAssertNil(start("some words ", "and more", before: 10))
+        XCTAssertNil(start("some words", "and more", before: 14))
+        XCTAssertNil(start("some words ", "7 more", before: 14))
+        XCTAssertNil(start("\u{05D0}\u{05D1} words ", "and more", before: 14))
+        XCTAssertNil(start("123 456 78 ", "and more", before: 11))
+        XCTAssertNil(start("some words ", "and more", before: 0))
+        XCTAssertNil(start("some words ", "and more", before: 19))
+        XCTAssertEqual(start("some\nwords ", "7 more", before: 14), 5)
+        XCTAssertNil(start("some\r\nwords ", "7 more", before: 14))
+        XCTAssertNil(start("some\u{2028}words ", "7 more", before: 14))
+    }
+
     func testBlockLookupMatchesForManyOrUnorderedBlocks() {
         let ordered = (0 ..< 50).map { block($0 * 10, 7, id: $0) }
         let shuffled = ordered.reversed() as [LoomParagraphBlock]
