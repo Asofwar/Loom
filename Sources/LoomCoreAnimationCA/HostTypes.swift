@@ -24,6 +24,24 @@ extension NSWindow: LoomHostWindow {
     public var focusTarget: LoomFocusTarget? { firstResponder }
 }
 extension NSView: LoomFollowingView {}
+extension NSView: LoomScaledContent {}
+extension NSWindow: LoomScaledWindow {
+    public var scaledContent: LoomScaledContent? { contentView }
+}
+package extension LoomScaledDocument where Self: NSView {
+    var scaledWindow: LoomScaledWindow? { window }
+}
+package enum LoomWindowEvents {
+    package static let becameKey = NSWindow.didBecomeKeyNotification
+    package static let resized = NSWindow.didResizeNotification
+    package static let changedDisplay = [NSWindow.didChangeScreenNotification, NSWindow.didChangeBackingPropertiesNotification]
+}
+public extension LoomHostWindow {
+    var displayColorSpace: CGColorSpace? {
+        guard let window = self as? NSWindow else { return nil }
+        return window.colorSpace?.cgColorSpace ?? (window.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
+    }
+}
 package extension LoomHostWindow {
     var focusedHost: LoomFocusHost? {
         if let editor = focusTarget as? NSTextView, editor.isFieldEditor { return editor.delegate as? NSView }
@@ -1108,5 +1126,26 @@ package final class LoomSingleLineEditor {
         input.isHorizontallyResizable = false
         input.isVerticallyResizable = false
         return input
+    }
+}
+
+package enum LoomLayerWindow {
+    package static func of(_ layer: CALayer?) -> NSWindow? {
+        var current = layer
+        while let layer = current {
+            if let view = layer.delegate as? NSView { return view.window }
+            current = layer.superlayer
+        }
+        return nil
+    }
+
+    package static func displaySpace(of layer: CALayer?) -> CGColorSpace? {
+        let window = of(layer)
+        return window?.colorSpace?.cgColorSpace ?? (window?.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
+    }
+
+    package static func isShown(_ layer: CALayer?) -> Bool {
+        guard let window = of(layer) else { return false }
+        return window.isVisible && window.occlusionState.contains(.visible)
     }
 }

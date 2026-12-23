@@ -29,10 +29,11 @@ final class LayerTransactionTests: XCTestCase {
         XCTAssertTrue(Transaction.actionsDisabled)
         Transaction.actionsDisabled = false
         XCTAssertFalse(Transaction.actionsDisabled)
+        Transaction.setDuration(0)
         Transaction.joinRunLoopCommit()
         Transaction.onCompletion { Recorder.log.append("done") }
         Transaction.flush()
-        XCTAssertEqual(Recorder.log, ["actions off", "actions on", "loom.frame true", "completion", "done", "flush"])
+        XCTAssertEqual(Recorder.log, ["actions off", "actions on", "animationDuration 0.0", "loom.frame true", "completion", "done", "flush"])
     }
 
     func testWithoutAnimationsACompletionRunsAfterTheChanges() {

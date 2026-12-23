@@ -25,6 +25,7 @@ public enum LoomLayerTransactions<Host: LoomTransactionHost> {
         set { Host.setDisableActions(newValue) }
     }
     @inlinable public static func disableActions() { Host.setDisableActions(true) }
+    @inlinable public static func setDuration(_ seconds: Double) { Host.setValue(seconds, forKey: "animationDuration") }
     @inlinable public static func joinRunLoopCommit() { Host.setValue(true, forKey: "loom.frame") }
     @inlinable public static func onCompletion(_ block: @escaping () -> Void) { Host.setCompletionBlock(block) }
 

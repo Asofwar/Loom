@@ -1,19 +1,27 @@
-import AppKit
+import Foundation
 import LoomCore
 import LoomGeometry
 
-public extension LoomHostWindow {
-    var displayColorSpace: CGColorSpace? {
-        guard let window = self as? NSWindow else { return nil }
-        return window.colorSpace?.cgColorSpace ?? (window.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
-    }
+public protocol LoomScaledContent: LoomHost {
+    var autoresizesSubviews: Bool { get }
+    var needsLayout: Bool { get set }
+    func setBoundsSize(_ size: CGSize)
+    func resizeSubviews(withOldSize size: CGSize)
+    func layoutSubtreeIfNeeded()
 }
 
-package extension NSWindow {
+public protocol LoomScaledWindow: LoomHostWindow {
+    var minSize: CGSize { get set }
+    var maxSize: CGSize { get }
+    var scaledContent: LoomScaledContent? { get }
+}
+
+package extension LoomScaledWindow {
     var loomRasterScale: CGFloat { LoomWindowScale.shared.metrics(for: self).density }
 }
 
-package protocol LoomScaledDocument: NSView {
+package protocol LoomScaledDocument: LoomHost {
+    var scaledWindow: LoomScaledWindow? { get }
     var scaleController: LoomWindowScale? { get set }
     var isRescaling: Bool { get set }
     var isCommitted: Bool { get }
@@ -28,28 +36,28 @@ public final class LoomWindowScale: NSObject {
     public static let didChange = Notification.Name("LoomWindowScaleDidChange")
     public static let didLayout = Notification.Name("LoomWindowScaleDidLayout")
     private final class State {
-        let documents = NSHashTable<NSView>.weakObjects()
+        let documents = NSHashTable<AnyObject>.weakObjects()
         var scale: LoomWindowScaleState
 
-        init(_ window: NSWindow) {
+        init(_ window: LoomScaledWindow) {
             scale = LoomWindowScaleState(backing: window.backingScaleFactor)
         }
     }
 
-    private let states = NSMapTable<NSWindow, State>.weakToStrongObjects()
-    private var display: ((NSWindow) -> CGRect?)?
+    private let states = NSMapTable<AnyObject, State>.weakToStrongObjects()
+    private var display: ((LoomScaledWindow) -> CGRect?)?
     public private(set) var percent = LoomWindowScalePlan.defaultPercent
 
     package override init() {
         super.init()
-        NotificationCenter.default.addObserver(self, selector: #selector(activated), name: NSWindow.didBecomeKeyNotification, object: nil)
-        NotificationCenter.default.addObserver(self, selector: #selector(resized), name: NSWindow.didResizeNotification, object: nil)
-        for event in [NSWindow.didChangeScreenNotification, NSWindow.didChangeBackingPropertiesNotification] {
+        NotificationCenter.default.addObserver(self, selector: #selector(activated), name: LoomWindowEvents.becameKey, object: nil)
+        NotificationCenter.default.addObserver(self, selector: #selector(resized), name: LoomWindowEvents.resized, object: nil)
+        for event in LoomWindowEvents.changedDisplay {
             NotificationCenter.default.addObserver(self, selector: #selector(refreshWindow), name: event, object: nil)
         }
     }
 
-    public func install(on window: NSWindow, percent: Int, display: @escaping (NSWindow) -> CGRect?) {
+    public func install(on window: LoomScaledWindow, percent: Int, display: @escaping (LoomScaledWindow) -> CGRect?) {
         self.display = display
         self.percent = percent
         register(window)
@@ -62,36 +70,36 @@ public final class LoomWindowScale: NSObject {
     }
 
     public func refresh() {
-        apply(states.keyEnumerator().allObjects.compactMap { $0 as? NSWindow })
+        apply(states.keyEnumerator().allObjects.compactMap { $0 as? LoomScaledWindow })
     }
 
-    public func metrics(for window: NSWindow) -> LoomInterfaceScale {
+    public func metrics(for window: LoomScaledWindow) -> LoomInterfaceScale {
         (states.object(forKey: window)?.scale ?? LoomWindowScaleState(backing: window.backingScaleFactor)).metrics
     }
 
-    public func setMinimum(_ size: CGSize, for window: NSWindow) {
+    public func setMinimum(_ size: CGSize, for window: LoomScaledWindow) {
         guard let state = states.object(forKey: window) else { window.minSize = size; return }
         state.scale.setMinimum(size)
         updateMinimum(window, state: state, available: display?(window)?.size ?? .zero)
     }
 
-    private func updateMinimum(_ window: NSWindow, state: State, available: CGSize) {
+    private func updateMinimum(_ window: LoomScaledWindow, state: State, available: CGSize) {
         if let size = state.scale.takeMinimum(frame: window.frame.size, maximum: window.maxSize, available: available) { window.minSize = size }
     }
 
     @objc private func activated(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, states.object(forKey: window) == nil, display?(window) != nil else { return }
+        guard let window = notification.object as? LoomScaledWindow, states.object(forKey: window) == nil, display?(window) != nil else { return }
         register(window)
     }
 
     @objc private func resized(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, let state = states.object(forKey: window),
+        guard let window = notification.object as? LoomScaledWindow, let state = states.object(forKey: window),
               state.scale.followsResize else { return }
         resizeContent(window, state: state)
     }
 
-    private func resizeContent(_ window: NSWindow, state: State, from old: CGSize? = nil) {
-        guard let root = window.contentView else { return }
+    private func resizeContent(_ window: LoomScaledWindow, state: State, from old: CGSize? = nil) {
+        guard let root = window.scaledContent else { return }
         let resize = state.scale.resize(root: root.frame.size, bounds: root.bounds.size, autoresizesSubviews: root.autoresizesSubviews, from: old)
         if let size = resize.bounds { root.setBoundsSize(size) }
         if let size = resize.subviewsFrom { root.resizeSubviews(withOldSize: size) }
@@ -99,16 +107,16 @@ public final class LoomWindowScale: NSObject {
     }
 
     @objc private func refreshWindow(_ notification: Notification) {
-        guard let window = notification.object as? NSWindow, states.object(forKey: window) != nil else { return }
+        guard let window = notification.object as? LoomScaledWindow, states.object(forKey: window) != nil else { return }
         apply([window])
     }
 
-    private func register(_ window: NSWindow) {
+    private func register(_ window: LoomScaledWindow) {
         if states.object(forKey: window) == nil { states.setObject(State(window), forKey: window) }
         apply([window])
     }
 
-    package func attach(_ view: LoomScaledDocument, to window: NSWindow) {
+    package func attach(_ view: LoomScaledDocument, to window: LoomScaledWindow) {
         guard display != nil else { return }
         if states.object(forKey: window) == nil {
             guard display?(window) != nil else { return }
@@ -120,24 +128,23 @@ public final class LoomWindowScale: NSObject {
         if view.prepareScale(state.scale.metrics), view.isCommitted { view.renderAtNewScale() }
     }
 
-    private func apply(_ windows: [NSWindow]) {
+    private func apply(_ windows: [LoomScaledWindow]) {
         LoomLayerTransaction.joinRunLoopCommit()
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        CATransaction.setAnimationDuration(0)
-        for window in windows { apply(window) }
-        CATransaction.commit()
+        LoomLayerTransaction.still {
+            LoomLayerTransaction.setDuration(0)
+            for window in windows { apply(window) }
+        }
     }
 
-    private func apply(_ window: NSWindow) {
-        guard let state = states.object(forKey: window), let root = window.contentView else { return }
+    private func apply(_ window: LoomScaledWindow) {
+        guard let state = states.object(forKey: window), let root = window.scaledContent else { return }
         let available = display?(window) ?? .zero
         let next = LoomInterfaceScale(percent: percent, backing: window.backingScaleFactor, display: available.size)
         guard let previous = state.scale.begin(next) else { return }
         defer { state.scale.end() }
         updateMinimum(window, state: state, available: available.size)
         guard previous != next else { return }
-        let documents = state.documents.allObjects.compactMap { $0.window === window ? $0 as? LoomScaledDocument : nil }
+        let documents = state.documents.allObjects.compactMap { ($0 as? LoomScaledDocument).flatMap { $0.scaledWindow === window ? $0 : nil } }
         for view in documents { view.isRescaling = true }
         defer { for view in documents { view.isRescaling = false } }
         NotificationCenter.default.post(name: Self.didChange, object: window)
@@ -153,30 +160,9 @@ public final class LoomWindowScale: NSObject {
                 root.layoutSubtreeIfNeeded()
             }
         }
-        for (view, passes) in pending where view.window === window {
+        for (view, passes) in pending where view.scaledWindow === window {
             if view.isCommitted && passes == view.renderPasses { view.renderAtNewScale() }
             view.notifyThemeListeners()
         }
-    }
-}
-
-package enum LoomLayerWindow {
-    package static func of(_ layer: CALayer?) -> NSWindow? {
-        var current = layer
-        while let layer = current {
-            if let view = layer.delegate as? NSView { return view.window }
-            current = layer.superlayer
-        }
-        return nil
-    }
-
-    package static func displaySpace(of layer: CALayer?) -> CGColorSpace? {
-        let window = of(layer)
-        return window?.colorSpace?.cgColorSpace ?? (window?.screen ?? NSScreen.main)?.colorSpace?.cgColorSpace
-    }
-
-    package static func isShown(_ layer: CALayer?) -> Bool {
-        guard let window = of(layer) else { return false }
-        return window.isVisible && window.occlusionState.contains(.visible)
     }
 }
