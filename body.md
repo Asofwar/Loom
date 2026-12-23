@@ -37,6 +37,8 @@ No text differs anywhere, including bold, code, links, strikethrough, highlights
 
 `frameMs` is the time LoomDesktop needs to lay out and paint a frame. The slowest new run is faster than the fastest old one, for the mean and for p95. The process time also contains software rasterizing and varies by more than the 0.2 ms saved here, so it shows no difference. Peak memory is the same (302 MB).
 
+Three other scenes with a lot of text, 4 runs of each build in turns: `frameMs` changes by −2.1% in `search-typing`, −2.6% in `chat-rich-text` and −2.4% in `window-resize`. Those ranges overlap, so I don't claim a gain there, but nothing got slower and memory didn't grow.
+
 The branch was rebased since, without conflicts. Main got #2381 in the meantime, which makes another part of the same scene cheaper, so the share of this change on current main will differ. I haven't measured it there.
 
 ## Testing
