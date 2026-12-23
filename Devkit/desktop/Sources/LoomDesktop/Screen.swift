@@ -34,6 +34,7 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     private(set) var size: CGSize
     private var pointer: CGPoint?
     private let hoverHandler = LoomHoverHandler(keepsElement: true)
+    private var cursorChecks = CursorChecks()
     private weak var pressedSpoiler: Element?
     private var pressedLink: (Element, String)?
     var files: [String] = []
@@ -389,7 +390,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
             child.cancelReorder()
             child.releaseBar()
         }
-        if hoveredChild == nil, pointer != nil { cursor() }
+        if hoveredChild == nil, let pointer {
+            let drawsAgainSoon = swiping || scrolling || !slides.isEmpty || wake.map { $0 <= 1.0 / 30 } == true
+            if cursorChecks.isDue(at: pointer, time: time, drawsAgainSoon: drawsAgainSoon) { cursor() }
+        }
         publish()
         if parent == nil {
             loom_host_shield(showsGuarded)
