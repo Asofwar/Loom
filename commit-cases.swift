@@ -21,6 +21,12 @@ view.wantsLayer = true
 window.contentView = view
 window.orderFrontRegardless()
 
+var seenOpen = 0
+let watcher = CFRunLoopObserverCreateWithHandler(nil, CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue, true, 1_999_999) { _, _ in
+    if isOpen() { seenOpen += 1 }
+}
+CFRunLoopAddObserver(CFRunLoopGetMain(), watcher, .commonModes)
+
 func spin(_ seconds: Double) { autoreleasepool { _ = CFRunLoopRunInMode(.defaultMode, seconds, false) } }
 
 func watch(_ name: String, seconds: Double = 0.6, _ change: (CALayer) -> Void, later: ((CALayer) -> Void)? = nil) {
@@ -34,6 +40,7 @@ func watch(_ name: String, seconds: Double = 0.6, _ change: (CALayer) -> Void, l
         CATransaction.flush()
         change(layer)
         CATransaction.flush()
+        seenOpen = 0
         let start = CACurrentMediaTime()
         var opened: [String] = [], ran = false
         while CACurrentMediaTime() - start < seconds {
@@ -44,7 +51,9 @@ func watch(_ name: String, seconds: Double = 0.6, _ change: (CALayer) -> Void, l
                     CATransaction.flush()
                 }
                 for _ in 0..<8 where CFRunLoopRunInMode(.defaultMode, 0, true) == .handledSource {}
-                if isOpen() {
+                let open = seenOpen > 0 || isOpen()
+                seenOpen = 0
+                if open {
                     opened.append(String(format: "%.0f", (CACurrentMediaTime() - start) * 1000))
                     CATransaction.flush()
                 }
@@ -69,6 +78,9 @@ func animation(removes: Bool, delegate: Bool = false, duration: Double = 0.2) ->
 }
 
 watch("nothing", { _ in })
+watch("control: opacity set on the main queue after 50 ms", { layer in
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.05) { layer.opacity = 0.5 }
+})
 for round in 1...2 {
     print("round \(round)")
     watch("removes itself", { $0.add(animation(removes: true), forKey: "a") })
