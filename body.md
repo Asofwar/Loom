@@ -22,9 +22,9 @@ Two differences from macOS remain: the badge bubble is a nearly opaque card with
 
 **Tested**
 
-- Linux, Swift 6.2.3, on the current commit (on top of 817defc1): the package and LoomDesktop build. All 516 LoomDesktop tests pass, 6 of them new, and so do the 12 shared pie chart tests.
-- Linux, all of LoomTests and LoomUIPortableTests, before the last rebase (on top of 26425f43): no failures.
-- macOS 27.2 on Apple silicon, Swift 6.4.2 (Command Line Tools), before the last rebase: `swift build --build-system native` builds LoomUI, LoomTools and LoomGalleryDemos. The 11 tests in `Tests/LoomUITests/PieChartTests.swift` pass with and without this change. That Mac has no Xcode, so they ran through a small stand-in for XCTest.
-- The screenshots are from LoomDesktop on Linux, taken before the last rebase.
+- Linux, Swift 6.2.3, on the current commit (on top of 7bfdc79c): the package and LoomDesktop build. All 627 LoomDesktop tests pass, 6 of them new, and so do the 12 shared pie chart tests.
+- Linux, all of LoomTests and LoomUIPortableTests, before the last rebases (on top of 26425f43): no failures.
+- macOS 27.2 on Apple silicon, Swift 6.4.2 (Command Line Tools), before the last rebases: `swift build --build-system native` builds LoomUI, LoomTools and LoomGalleryDemos. The 11 tests in `Tests/LoomUITests/PieChartTests.swift` pass with and without this change. That Mac has no Xcode, so they ran through a small stand-in for XCTest.
+- The screenshots are from LoomDesktop on Linux, taken before the last rebases.
 
 **Not tested:** the other macOS test suites, a build with Xcode 26.2, and LoomDesktop on Windows.
