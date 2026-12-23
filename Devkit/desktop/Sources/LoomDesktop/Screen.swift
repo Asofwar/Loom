@@ -440,12 +440,10 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func hitChildren(_ e: Element, _ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
-        var found: (element: Element, local: CGPoint)?
-        painter.forEachShown(e, backwards: true) { child, look in
-            found = hit(child, look, p, match)
-            return found == nil
+        for (child, look) in painter.shownChildren(e, backwards: true) {
+            if let found = hit(child, look, p, match) { return found }
         }
-        return found
+        return nil
     }
 
     private func hit(_ e: Element, _ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
@@ -454,7 +452,8 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
     }
 
     private func hit(_ e: Element, _ look: Look, _ p: CGPoint, _ match: (Element, CGPoint) -> Bool) -> (element: Element, local: CGPoint)? {
-        if e.kind.isTransparent { return hitChildren(e, p, match) }
+        let leaf = !e.hasChildren
+        if e.kind.isTransparent { return leaf ? nil : hitChildren(e, p, match) }
         if look.oneSided, Turn(e).facesAway { return nil }
         let frame = e.frame, side = painter.cubes.rest(e), local: CGPoint
         if let side, !side.shows(side.pose(frame)) { return nil }
@@ -466,9 +465,11 @@ final class Screen: LoomRuntimeDelegate, LoomFrameDriver {
         }
         let x = local.x.native, y = local.y.native
         let inside = x >= 0 && y >= 0 && x < frame.size.width.native && y < frame.size.height.native
-        if !inside && look.bounded { return nil }
-        let within = e.kind.isScroll ? CGPoint(x: x + e.scrollOffset.x.native, y: y + e.scrollOffset.y.native) : local
-        if let found = hitChildren(e, within, match) { return found }
+        if !inside && (leaf || look.bounded) { return nil }
+        if !leaf {
+            let within = e.kind.isScroll ? CGPoint(x: x + e.scrollOffset.x.native, y: y + e.scrollOffset.y.native) : local
+            if let found = hitChildren(e, within, match) { return found }
+        }
         guard inside else { return nil }
         if e.style.roundHit {
             let radius = min(e.frame.width, e.frame.height) / 2
