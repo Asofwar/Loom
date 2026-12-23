@@ -519,6 +519,11 @@ final class Painter {
 
     func animated(_ e: Element) -> Shown? {
         guard animations.covers(e) else { return nil }
+        if pressLook !== e, hoverColored !== e, let resting = animations.resting(e, palette: palette, generation: type.generation, reduced: reducesMotion) {
+            guard case let .playing(look) = resting else { return nil }
+            again(1.0 / 60)
+            return look
+        }
         let shown = shown(e)
         guard shown.running || e.style.scrub != nil else { return nil }
         if shown.running { again(1.0 / 60) }
@@ -528,7 +533,7 @@ final class Painter {
     func shown(_ e: Element) -> (look: Shown, running: Bool) {
         let s = e.style
         return animations.shown(e, Shown(frame: e.frame, padding: Self.stretches(e) ? s.padding : Insets(), opacity: Look.opacity(e), turn: Turn(e), radii: Radii(s, e.frame.size), fill: fill(e), border: Double(s.borderWidth),
-                                         edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil)), palette: palette, reduced: reducesMotion)
+                                         edge: Tone(color: s.borderColor, ink: s.borderWidth > 0 ? palette.ink(s.borderColor, "separator") : nil)), palette: palette, generation: type.generation, reduced: reducesMotion)
     }
 
     private static func stretches(_ e: Element) -> Bool {

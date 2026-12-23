@@ -260,11 +260,44 @@ private struct PathTrack {
     }
 }
 
+private struct KeyframeTracks {
+    let x, y, rotation, scale, scaleX, scaleY, opacity, cornerRadius, width, height, blur, shadowOpacity: LoomKeyframeTrack?
+    let lineWidth, lineDashPhase, strokeStart, strokeEnd: LoomKeyframeTrack?
+    let isEmpty: Bool
+
+    init(_ k: LoomKeyframes, for style: ElementStyle) {
+        var count = 0
+        func track(_ name: String, when used: Bool = true, _ shown: (Double) -> Double = { $0 }) -> LoomKeyframeTrack? {
+            guard used, let values = k.values[name], !values.isEmpty else { return nil }
+            count += 1
+            return LoomKeyframeTrack(values.map(shown), in: k, named: name)
+        }
+        let hasPath = !style.pathData.isEmpty
+        x = track("x")
+        y = track("y")
+        rotation = track("rotation")
+        scale = track("scale")
+        scaleX = track("scaleX")
+        scaleY = track("scaleY")
+        opacity = track("opacity")
+        cornerRadius = track("cornerRadius")
+        width = track("width")
+        height = track("height")
+        blur = track("blur") { min(200, max(0, $0)) }
+        shadowOpacity = track("shadowOpacity", when: style.shadow > 0 || !style.shadowStyle.isNull)
+        lineWidth = track("lineWidth", when: hasPath) { StrokeTrim.keyframe("lineWidth", $0) }
+        lineDashPhase = track("lineDashPhase", when: hasPath && !style.dash.isNull) { StrokeTrim.keyframe("lineDashPhase", $0) }
+        strokeStart = track("strokeStart", when: hasPath) { StrokeTrim.keyframe("strokeStart", $0) }
+        strokeEnd = track("strokeEnd", when: hasPath) { StrokeTrim.keyframe("strokeEnd", $0) }
+        isEmpty = count == 0
+    }
+}
+
 private struct DesktopKeyframes {
     let path: PathTrack?
     let source: LoomKeyframes
     let clock: LoomKeyframeClock
-    let tracks: [String: LoomKeyframeTrack]
+    let tracks: KeyframeTracks
     let fill: KeyframeFill?
     let gradientColors: GradientTrack<ColorRef?>?
     let gradientStops: GradientTrack<Double>?
@@ -288,26 +321,7 @@ private struct DesktopKeyframes {
             start -= start.truncatingRemainder(dividingBy: period)
         }
         clock = LoomKeyframeClock(k, start: start)
-        var channels: [String: LoomKeyframeTrack] = [:]
-        for name in ["x", "y", "rotation", "scale", "scaleX", "scaleY", "opacity", "cornerRadius", "width", "height"] {
-            if let values = k.values[name], !values.isEmpty {
-                channels[name] = LoomKeyframeTrack(values, in: k, named: name)
-            }
-        }
-        if let values = k.values["blur"], !values.isEmpty {
-            channels["blur"] = LoomKeyframeTrack(values.map { min(200, max(0, $0)) }, in: k, named: "blur")
-        }
-        if let values = k.values["shadowOpacity"], !values.isEmpty, element.style.shadow > 0 || !element.style.shadowStyle.isNull {
-            channels["shadowOpacity"] = LoomKeyframeTrack(values, in: k, named: "shadowOpacity")
-        }
-        if !element.style.pathData.isEmpty {
-            for name in LoomKeyframes.shapeTracks {
-                guard let values = k.values[name], !values.isEmpty else { continue }
-                if name == "lineDashPhase", element.style.dash.isNull { continue }
-                channels[name] = LoomKeyframeTrack(values.map { StrokeTrim.keyframe(name, $0) }, in: k, named: name)
-            }
-        }
-        tracks = channels
+        tracks = KeyframeTracks(k, for: element.style)
     }
 
     func apply(_ e: Element, to look: inout Shown, palette: Palette, at now: Double) -> Bool {
@@ -327,30 +341,30 @@ private struct DesktopKeyframes {
         }
         if !e.style.pathData.isEmpty { look.pathFrame = path?.sample(u) }
         guard look.pathFrame != nil || fill != nil || !tracks.isEmpty || look.gradientColors != nil || look.gradientStops != nil || look.gradientAngle != nil else { return false }
-        func sample(_ name: String) -> Double? {
-            guard let value = tracks[name]?.value(at: u), value.isFinite else { return nil }
+        func sample(_ track: LoomKeyframeTrack?) -> Double? {
+            guard let value = track?.value(at: u), value.isFinite else { return nil }
             return value
         }
         if !e.style.pathData.isEmpty {
-            if let value = sample("lineWidth") { look.border = max(0, value) }
-            look.dashPhase = sample("lineDashPhase")
-            let start = sample("strokeStart"), end = sample("strokeEnd")
+            if let value = sample(tracks.lineWidth) { look.border = max(0, value) }
+            look.dashPhase = sample(tracks.lineDashPhase)
+            let start = sample(tracks.strokeStart), end = sample(tracks.strokeEnd)
             if start != nil || end != nil {
                 let trim = StrokeTrim(e.style.stroke)
                 look.pathStroke = StrokeTrim(start: start ?? trim.start, end: end ?? trim.end)
             }
         }
-        if let value = sample("blur") { look.blur = min(200, max(0, value)) }
-        if let value = sample("shadowOpacity") { look.shadowOpacity = min(1, max(0, value)) }
-        if let value = sample("opacity") { look.opacity = min(1, max(0, value)) }
-        if let value = sample("x") { look.turn.x = e.mirroredInParent ? -value : value }
-        if let value = sample("y") { look.turn.y = value }
-        if let value = sample("rotation") { look.turn.angle = value }
-        let scale = sample("scale")
-        if let value = sample("scaleX") ?? scale { look.turn.sx = e.style.flipsForRightToLeft ? -value : value }
-        if let value = sample("scaleY") ?? scale { look.turn.sy = value }
-        look.frame = LoomKeyframeSizes.frame(look.frame, width: sample("width"), height: sample("height"), anchor: e.style.transformAnchor, movesAnchor: e.style.anchor == .null)
-        if let value = sample("cornerRadius") { look.radii = Radii(max(0, value)) }
+        if let value = sample(tracks.blur) { look.blur = min(200, max(0, value)) }
+        if let value = sample(tracks.shadowOpacity) { look.shadowOpacity = min(1, max(0, value)) }
+        if let value = sample(tracks.opacity) { look.opacity = min(1, max(0, value)) }
+        if let value = sample(tracks.x) { look.turn.x = e.mirroredInParent ? -value : value }
+        if let value = sample(tracks.y) { look.turn.y = value }
+        if let value = sample(tracks.rotation) { look.turn.angle = value }
+        let scale = sample(tracks.scale)
+        if let value = sample(tracks.scaleX) ?? scale { look.turn.sx = e.style.flipsForRightToLeft ? -value : value }
+        if let value = sample(tracks.scaleY) ?? scale { look.turn.sy = value }
+        look.frame = LoomKeyframeSizes.frame(look.frame, width: sample(tracks.width), height: sample(tracks.height), anchor: e.style.transformAnchor, movesAnchor: e.style.anchor == .null)
+        if let value = sample(tracks.cornerRadius) { look.radii = Radii(max(0, value)) }
         if let ink = fill?.ink(at: u, palette: palette) {
             if e.kind == .divider { look.dividerInk = ink }
             else { look.fill.ink = ink }
@@ -361,11 +375,20 @@ private struct DesktopKeyframes {
 
 final class Animations {
     private final class Motion {
+        struct Rest {
+            let stamp: UInt32
+            let generation: Int
+            let frame: CGRect
+            let reduced: Bool
+            let look: Shown
+        }
+
         weak var element: Element?
         let link: ElementLink
         let host: ObjectIdentifier?
         var frames: DesktopKeyframes?
         var settling: SettlingKeyframes?
+        var rest: Rest?
         var paint = 0
         var center: Track<CGPoint>, size: Track<CGSize>, padding: Track<Insets>, opacity: Track<Double>, turn: Track<Turn>
         var radii: Track<Radii>, fill: Track<Tone>, border: Track<Double>, edge: Track<Tone>
@@ -390,8 +413,15 @@ final class Animations {
         }
     }
 
-    private let nodes: Set<Int32>
+    enum Resting {
+        case still
+        case playing(Shown)
+    }
+
+    private let nodes: [Bool]
+    private let isUsed: Bool
     private var motions: [ObjectIdentifier: Motion] = [:]
+    private var painted = 0
     private var offsets: [ObjectIdentifier: CGPoint] = [:]
     private var lastOffsets: [ObjectIdentifier: CGPoint] = [:]
     private var paint = 0
@@ -403,14 +433,20 @@ final class Animations {
     weak var reordered: Element?
 
     init(_ document: Document) {
-        nodes = Set(document.nodes.indices.lazy.filter { document.nodes[$0].props.contains { $0.key == .animation || $0.key == .colorAnimation || $0.key == .keyframes } }.map(Int32.init))
+        nodes = document.nodes.map { $0.props.contains { $0.key == .animation || $0.key == .colorAnimation || $0.key == .keyframes } }
+        isUsed = nodes.contains(true)
     }
 
-    func covers(_ e: Element) -> Bool { !nodes.isEmpty && nodes.contains(e.node) }
+    func covers(_ e: Element) -> Bool {
+        guard isUsed else { return false }
+        let node = Int(e.node)
+        return nodes.indices.contains(node) && nodes[node]
+    }
 
     func begin(at time: Double, size: CGSize, tracking: Bool) {
-        guard !nodes.isEmpty else { return }
-        if !motions.isEmpty { motions = motions.filter { $0.value.paint == paint } }
+        guard isUsed else { return }
+        if painted < motions.count { motions = motions.filter { $0.value.paint == paint } }
+        painted = 0
         paint += 1
         still = size != self.size
         self.tracking = tracking
@@ -424,40 +460,60 @@ final class Animations {
     func moves(_ e: Element) -> Bool { motions[ObjectIdentifier(e)].map { $0.center.running || $0.size.running || $0.turn.running } ?? false }
 
     func scrolled(_ e: Element) -> Bool {
-        guard !nodes.isEmpty else { return false }
+        guard isUsed else { return false }
         let id = ObjectIdentifier(e)
         offsets[id] = e.scrollOffset
         return lastOffsets[id].map { $0 != e.scrollOffset } ?? false
     }
 
-    func shown(_ e: Element, _ look: Shown, palette: Palette, reduced: Bool) -> (look: Shown, running: Bool) {
-        let id = ObjectIdentifier(e), s = e.style
+    private func motion(of e: Element) -> Motion? {
+        guard let motion = motions[ObjectIdentifier(e)], motion.element === e, motion.link === e.link, motion.host == e.layoutParent.map(ObjectIdentifier.init) else { return nil }
+        if motion.paint != paint {
+            motion.paint = paint
+            painted += 1
+        }
+        return motion
+    }
+
+    private func play(_ motion: Motion, _ e: Element, _ look: Shown, _ palette: Palette) -> (look: Shown, running: Bool) {
+        var output = look
+        if motion.settling?.apply(to: &output, at: time) == false { motion.settling = nil }
+        let playing = motion.frames?.apply(e, to: &output, palette: palette, at: time) == true
+        return (output, playing || motion.settling != nil || motion.running)
+    }
+
+    private func changeKeyframes(of motion: Motion, _ e: Element, _ look: Shown, _ palette: Palette) {
+        if let old = motion.frames {
+            var left = look
+            _ = motion.settling?.apply(to: &left, at: time)
+            motion.settling = !still && old.apply(e, to: &left, palette: palette, at: time) ? SettlingKeyframes(leaving: old.source, shown: left, at: time) : nil
+        }
+        motion.frames = e.style.keyframes.map { DesktopKeyframes($0, for: e, at: time) }
+    }
+
+    func resting(_ e: Element, palette: Palette, generation: Int, reduced: Bool) -> Resting? {
+        guard let motion = motion(of: e), let rest = motion.rest, rest.stamp == e.styleStamp, rest.generation == generation, rest.reduced == reduced, rest.frame == e.frame else { return nil }
+        guard motion.frames != nil || motion.settling != nil else { return .still }
+        let (look, running) = play(motion, e, rest.look, palette)
+        return running ? .playing(look) : .still
+    }
+
+    func shown(_ e: Element, _ look: Shown, palette: Palette, generation: Int, reduced: Bool) -> (look: Shown, running: Bool) {
+        let s = e.style
         func present(_ motion: Motion, _ model: Shown) -> (Shown, Bool) {
             guard !reduced else {
                 (motion.frames, motion.settling) = (nil, nil)
                 return (model, motion.running)
             }
-            var output = model
-            if motion.settling?.apply(to: &output, at: time) == false { motion.settling = nil }
-            if motion.frames?.source != s.keyframes {
-                if let old = motion.frames {
-                    var left = output
-                    motion.settling = !still && old.apply(e, to: &left, palette: palette, at: time) ? SettlingKeyframes(leaving: old.source, shown: left, at: time) : nil
-                    output = model
-                    _ = motion.settling?.apply(to: &output, at: time)
-                }
-                motion.frames = s.keyframes.map { DesktopKeyframes($0, for: e, at: time) }
-            }
-            let playing = motion.frames?.apply(e, to: &output, palette: palette, at: time) == true
-            return (output, playing || motion.settling != nil || motion.running)
+            if motion.frames?.source != s.keyframes { changeKeyframes(of: motion, e, model, palette) }
+            return play(motion, e, model, palette)
         }
-        guard let motion = motions[id], motion.element === e, motion.link === e.link, motion.host == e.layoutParent.map(ObjectIdentifier.init) else {
+        guard let motion = motion(of: e) else {
             let made = Motion(e, look)
             made.paint = paint
-            motions[id] = made
+            if motions.updateValue(made, forKey: ObjectIdentifier(e))?.paint != paint { painted += 1 }
             return present(made, look)
         }
-        motion.paint = paint
         let lands = still || tracking
         let curve = lands || s.animation <= 0 ? nil : s.animationCurve ?? LoomCurve(kind: .timing("default"), duration: s.animation, delay: 0)
         let recolor = lands ? nil : s.colorCurve ?? curve
@@ -478,6 +534,8 @@ final class Animations {
         out.fill = motion.fill.aim(look.fill, state ? hover : recolor, at: time)
         out.border = max(0, motion.border.aim(look.border, curve, at: time))
         out.edge = motion.edge.aim(look.edge, recolor, at: time)
+        let rests = !motion.running && !look.fill.state && s.scrub == nil
+        motion.rest = rests ? Motion.Rest(stamp: e.styleStamp, generation: generation, frame: e.frame, reduced: reduced, look: out) : nil
         return present(motion, out)
     }
 }
