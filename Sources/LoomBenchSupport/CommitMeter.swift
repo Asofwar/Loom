@@ -15,6 +15,8 @@ public final class CommitMeter {
         installed = true
         exchange(#selector(CATransaction.begin), #selector(CATransaction.meteredBegin))
         exchange(#selector(CATransaction.commit), #selector(CATransaction.meteredCommit))
+        CommitTrace.shared.isOutside = { [unowned self] in self.probes && self.depth == 0 }
+        CommitTrace.shared.install()
         let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
         observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, 1_999_999) { [weak self] _, _ in self?.countImplicit() }
         CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
@@ -30,7 +32,9 @@ public final class CommitMeter {
         CATransaction.meteredBegin()
         let probe = CommitProbe()
         CATransaction.meteredCommit()
-        if !probe.committed { commits += 1 }
+        let open = !probe.committed
+        if open { commits += 1 }
+        CommitTrace.shared.note("implicit", counted: open, implicit: true)
     }
 }
 
@@ -66,7 +70,10 @@ extension CATransaction {
         let elapsed = CACurrentMediaTime() - start
         meter.depth = 0
         meter.seconds += elapsed
-        if let probe, probe.committed { meter.commits += 1 }
+        if let probe, probe.committed {
+            meter.commits += 1
+            CommitTrace.shared.note("explicit", counted: true, implicit: false)
+        }
     }
 }
 #endif

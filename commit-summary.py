@@ -1,0 +1,32 @@
+import re, sys, subprocess, collections
+text = open(sys.argv[1], errors="replace").read()
+text = subprocess.run(["xcrun", "swift-demangle", "-compact"], input=text, capture_output=True, text=True).stdout or text
+SKIP = re.compile(r"CommitTrace|CommitProbe|metered|thunk for|_CF|__CF|CFRunLoop|libdispatch|dyld|libobjc")
+def frame(line):
+    m = re.match(r"\s*\d+\s+(\S+)\s+0x[0-9a-f]+\s+(.*?)(?: \+ \d+)?$", line)
+    return (m.group(1) + ": " + m.group(2))[:150] if m else line.strip()[:150]
+scenes = collections.OrderedDict()
+for block in re.split(r"(?m)^=== ", text)[1:]:
+    head, _, body = block.partition("\n")
+    m = re.match(r"(\S+) frame (\d+) commits (\d+) at ([\d.]+)", head)
+    if not m: continue
+    entries = []
+    for e in re.split(r"(?m)^-- ", body)[1:]:
+        kind, _, rest = e.partition("\n")
+        frames = [frame(l) for l in rest.splitlines() if l.strip()]
+        entries.append((re.sub(r" at [\d.]+ ms", "", kind), tuple(f for f in frames if not SKIP.search(f))[:9]))
+    scenes.setdefault(m[1], []).append((int(m[2]), int(m[3]), float(m[4]), tuple(entries)))
+stacks = {}
+def ident(entry):
+    return stacks.setdefault(entry, "S%d" % (len(stacks) + 1))
+for name, frames in scenes.items():
+    groups = collections.OrderedDict()
+    for number, commits, at, entries in frames:
+        groups.setdefault(tuple(ident(e) for e in entries), []).append((number, at))
+    print(f"\n{name}: worst {max(f[1] for f in frames)}, {len(frames)} frames above 1")
+    for ids, where in sorted(groups.items(), key=lambda g: -len(g[1]))[:6]:
+        print("  %4d x %s  e.g. frame %s" % (len(where), " + ".join(ids), ", ".join("%d (%.2f s)" % w for w in where[:4])))
+print("\nSTACKS (innermost first)")
+for (kind, frames), name in stacks.items():
+    print(f"{name} [{kind}]")
+    for f in frames: print("    " + f)
