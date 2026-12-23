@@ -14,7 +14,8 @@ LoomDesktop's TON icon now uses the exact curves from macOS instead of rounded c
 **Tested**
 
 - macOS 27.2 on Apple silicon, Swift 6.4.2 (Command Line Tools): `swift build --build-system native --target LoomUI` succeeds, with no warnings in the chart files. That Mac has no Metal compiler, so the shaders, which this branch doesn't touch, were not built.
+- On the same Mac, the charts are drawn exactly as before: 152 off-screen pictures and 136 tooltips are pixel-identical with the old and new `ChartLayer.swift` and `ChartTextCache.swift` (19 chart setups, light and dark, four pointer positions each, with TON, Stars, two axes and loading).
 - Linux, Swift 6.2.3: the package and LoomDesktop build, and 110 of 111 chart tests pass, including 16 new ones. The one failure, `ChartLegendInteractionTests.testSizingKeepsFallbackAndCallsTheSuppliedTextMetrics`, also fails on main without this change (24308feb). Before the rebase onto that commit, the full LoomTests and LoomUIPortableTests passed (1802 tests, 2 skipped).
 - LoomDesktop on Linux: of 102 screenshots of charts under the pointer (every type, light and dark, glass and classic, default colors, loading), 96 are byte-identical to the parent commit. The other 6 are the TON charts described above.
 
-**Not tested:** the test suites on macOS and a before and after comparison of the pictures there, a build with Xcode 26.2, LoomDesktop on Windows, and frame time. I didn't run `arena duel`, because I found no bench that draws a chart.
+**Not tested:** the test suites on macOS (no Xcode on that Mac), a build with Xcode 26.2, LoomDesktop on Windows, and frame time. I didn't run `arena duel`, because I found no bench that draws a chart.
