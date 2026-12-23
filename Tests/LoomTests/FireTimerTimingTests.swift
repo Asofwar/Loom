@@ -2,6 +2,22 @@ import XCTest
 import LoomCore
 
 final class FireTimerTimingTests: XCTestCase {
+    func testSparksSurviveTimesThatNoIntegerHolds() {
+        let geometry = FireTimerGeometry.make(CGSize(width: 40, height: 40), lineWidth: 2)
+        for timeout in [1e17, 1e18, 1e30, 1e300, .greatestFiniteMagnitude, .infinity, .nan] {
+            for remaining in [0, 10, 0.5 * timeout, 0.99 * timeout, timeout, .infinity, .nan] {
+                XCTAssertLessThan(FireTimerEmitter.sparks(geometry, timeout: timeout, remaining: remaining).count, 1000, "\(timeout) \(remaining)")
+            }
+        }
+    }
+
+    func testBlendSurvivesProgressThatIsNotFinite() {
+        let blend = FireTimerBlend([SIMD4(0, 0, 0, 1), SIMD4(1, 1, 1, 1), SIMD4(0, 0, 0, 1)])
+        for progress in [-Double.infinity, .infinity, .nan, -1e300, 1e300] {
+            XCTAssertTrue((0...1).contains(blend.at(progress).index), "\(progress)")
+        }
+    }
+
     func testGeometryAndAnglesMatchTheHostDrawing() {
         let geometry = FireTimerGeometry.make(CGSize(width: 50, height: 30), lineWidth: 2)
         XCTAssertEqual(geometry.side, 49)

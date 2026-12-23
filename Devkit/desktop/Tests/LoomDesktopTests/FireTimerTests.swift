@@ -8,13 +8,13 @@ final class FireTimerTests: XCTestCase {
     private var wall = 1000.0
     private var events: [String] = []
 
-    private func open(_ arguments: String) throws -> (screen: Screen, timer: FireTimer) {
+    private func open(_ arguments: String, deadline: String = "1010", timeout: String = "20") throws -> (screen: Screen, timer: FireTimer) {
         let source = """
-        state deadline = 1010
+        state deadline = \(deadline)
         state paused = false
         on hold(value) { paused = value }
         on restart() { deadline = 1030 }
-        VStack { FireTimer(deadline: deadline, timeout: 20, paused: paused\(arguments)).onChange { emit("timer", newValue) } }
+        VStack { FireTimer(deadline: deadline, timeout: \(timeout), paused: paused\(arguments)).onChange { emit("timer", newValue) } }
         """
         let screen = try Screen(document: LoomCompiler.compile(source), title: "", size: size, state: [:])
         screen.emitted = { [weak self] _, args in
@@ -46,6 +46,17 @@ final class FireTimerTests: XCTestCase {
         XCTAssertEqual(events, ["half", "timeout"])
         frame(screen, at: 1020)
         XCTAssertEqual(events, ["half", "timeout", "half"])
+    }
+
+    func testVeryLongTimersAreDrawn() throws {
+        let long = "1" + String(repeating: "0", count: 30)
+        for (deadline, timeout) in [("1010", long), (long, long), (long, "20"), ("1010", "0.000000001")] {
+            for arguments in ["", ", colors: [\"#000000\", \"#FFFFFF\"], sparksWhilePaused: true"] {
+                let (screen, timer) = try open(arguments, deadline: deadline, timeout: timeout)
+                frame(screen, at: 1001)
+                XCTAssertTrue(timer.state.counting, "\(deadline) \(timeout)")
+            }
+        }
     }
 
     func testPauseHoldsTheRing() throws {

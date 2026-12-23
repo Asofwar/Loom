@@ -192,8 +192,7 @@ public enum FireTimerEmitter {
     public static func sparks(_ geometry: FireTimerGeometry, timeout: Double, remaining: Double) -> [Spark] {
         guard timeout > 0, remaining > 0, remaining <= 0.99 * timeout else { return [] }
         let elapsed = timeout - remaining, oldest = max(0.01 * timeout, elapsed - lifetime - lifetimeRange)
-        let first = Int((oldest * rate).rounded(.up)), last = Int((elapsed * rate).rounded(.down))
-        guard first <= last else { return [] }
+        guard let first = Int(exactly: (oldest * rate).rounded(.up)), let last = Int(exactly: (elapsed * rate).rounded(.down)), first <= last else { return [] }
         return (first...last).compactMap { index in
             let birth = Double(index) / rate, age = elapsed - birth
             var seed = UInt64(index)
