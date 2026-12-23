@@ -16,6 +16,7 @@ public final class CommitMeter {
         exchange(#selector(CATransaction.begin), #selector(CATransaction.meteredBegin))
         exchange(#selector(CATransaction.commit), #selector(CATransaction.meteredCommit))
         CommitTrace.shared.isOutside = { [unowned self] in self.probes && self.depth == 0 }
+        CommitTrace.shared.isRecording = { [unowned self] in self.probes }
         CommitTrace.shared.install()
         let activities = CFRunLoopActivity.beforeWaiting.rawValue | CFRunLoopActivity.exit.rawValue
         observer = CFRunLoopObserverCreateWithHandler(nil, activities, true, 1_999_999) { [weak self] _, _ in self?.countImplicit() }
@@ -27,8 +28,18 @@ public final class CommitMeter {
         method_exchangeImplementations(a, b)
     }
 
+    func isImplicitOpen() -> Bool {
+        guard depth == 0 else { return false }
+        CATransaction.meteredBegin()
+        let probe = CommitProbe()
+        CATransaction.meteredCommit()
+        return !probe.committed
+    }
+
     public func countImplicit() {
         guard probes, depth == 0 else { return }
+        CommitTrace.shared.muted = true
+        defer { CommitTrace.shared.muted = false }
         CATransaction.meteredBegin()
         let probe = CommitProbe()
         CATransaction.meteredCommit()

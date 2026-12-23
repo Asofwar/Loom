@@ -14,18 +14,23 @@ for block in re.split(r"(?m)^=== ", text)[1:]:
     for e in re.split(r"(?m)^-- ", body)[1:]:
         kind, _, rest = e.partition("\n")
         frames = [frame(l) for l in rest.splitlines() if l.strip()]
-        entries.append((re.sub(r" at [\d.]+ ms", "", kind), tuple(f for f in frames if not SKIP.search(f))[:9]))
+        entries.append((re.sub(r" at [\d.]+ ms", "", kind), tuple(f for f in frames if not SKIP.search(f))[:12]))
     scenes.setdefault(m[1], []).append((int(m[2]), int(m[3]), float(m[4]), tuple(entries)))
 stacks = {}
 def ident(entry):
     return stacks.setdefault(entry, "S%d" % (len(stacks) + 1))
 for name, frames in scenes.items():
     groups = collections.OrderedDict()
+    kit = collections.Counter()
     for number, commits, at, entries in frames:
+        for e in entries:
+            if e[0].startswith("appkit"): kit[ident(e)] += 1
+        entries = [e for e in entries if not e[0].startswith("appkit")]
         groups.setdefault(tuple(ident(e) for e in entries), []).append((number, at))
     print(f"\n{name}: worst {max(f[1] for f in frames)}, {len(frames)} frames above 1")
     for ids, where in sorted(groups.items(), key=lambda g: -len(g[1]))[:6]:
         print("  %4d x %s  e.g. frame %s" % (len(where), " + ".join(ids), ", ".join("%d (%.2f s)" % w for w in where[:4])))
+    if kit: print("    AppKit calls in those frames: " + ", ".join(f"{k} x{n}" for k, n in kit.most_common(10)))
 print("\nSTACKS (innermost first)")
 for (kind, frames), name in stacks.items():
     print(f"{name} [{kind}]")

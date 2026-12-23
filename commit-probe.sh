@@ -8,18 +8,9 @@ OUT=$PWD/commit-probe-out; rm -rf "$OUT"; mkdir -p "$OUT"
 LOOM_BENCH=1 caffeinate -i xcrun swift build -c release --scratch-path .build/bench --product LoomLayoutBench > "$OUT/build.log" 2>&1 || { grep error: "$OUT/build.log" | sort -u | head -30; exit 3; }
 B=$(LOOM_BENCH=1 xcrun swift build -c release --scratch-path .build/bench --show-bin-path)/LoomLayoutBench
 export LOOM_BACKEND=ca LOOM_COMMIT_ONLY=1
-SCENES=${SCENES:-$("$B" --list | awk '{print $1}')}
-for r in 1 2 3; do for s in $SCENES; do
-  caffeinate -i "$B" --child --backend ca --scenario $s --runs 1 --json "$OUT/$s-$r.json" > /dev/null 2>> "$OUT/plain.err"
-done; done
-for s in $SCENES; do LOOM_COMMIT_TRACE=1 caffeinate -i "$B" --child --backend ca --scenario $s --runs 1 > /dev/null 2>> "$OUT/trace.log"; done
-python3 - "$OUT" > "$OUT/counts.txt" <<'P'
-import json,sys,glob,os,collections
-d=collections.OrderedDict()
-for f in sorted(glob.glob(sys.argv[1]+"/*.json")):
-    for n,s in json.load(open(f))["scenarios"].items(): d.setdefault(n,[]).append(s["maxCommitsInFrame"])
-print("commits in the worst frame, three untraced passes")
-for n,v in d.items(): print("%-24s %s"%(n," ".join("%d"%x for x in v)))
-P
+SCENES=${SCENES:-chat-albums-loading chat-fling-live chat-glass-chrome chat-history-prepend chat-selection chatlist-animated-rows emoji-search-morph everything-window nested-cards player-morph-glass push-while-streaming theme-switch voice-playback modal-over-list}
+LOOM_COMMIT_TRACE=1 LOOM_COMMIT_OBSERVERS=1 "$B" --child --backend ca --scenario nested-cards --runs 1 > /dev/null 2> "$OUT/observers.log"
+sed -n '/### RUNLOOP/,/### END/p' "$OUT/observers.log" | grep -oE 'CFRunLoopObserver .*activities = 0x[0-9a-f]+.*order = -?[0-9]+, callout = [^,]*' | sed -E 's/0x[0-9a-f]{6,}//g' | sort -u > "$OUT/observers.txt"
+for s in $SCENES; do LOOM_COMMIT_TRACE=1 caffeinate -i "$B" --child --backend ca --scenario $s --runs 1 > /dev/null 2>> "$OUT/trace.log"; echo "$s exit $?" >> "$OUT/exit.txt"; done
 python3 commit-summary.py "$OUT/trace.log" > "$OUT/summary.txt"
-cat "$OUT/counts.txt"; wc -c "$OUT/summary.txt"
+cat "$OUT/exit.txt" "$OUT/observers.txt"; wc -c "$OUT/summary.txt"

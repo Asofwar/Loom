@@ -15,6 +15,9 @@ public final class CommitTrace {
     public func beginRun() { origin = CACurrentMediaTime() }
     public func beginFrame() {
         entries = []
+        appKit = [:]
+        flushed = false
+        seen = nil
         start = CACurrentMediaTime()
     }
 
@@ -22,14 +25,36 @@ public final class CommitTrace {
         guard enabled, commits > 1 else { return }
         var text = "=== \(name) frame \(frame) commits \(Int(commits)) at \(String(format: "%.3f", start - origin)) s\n"
         for entry in entries { text += entry + "\n" }
+        for (name, lines) in appKit.sorted(by: { $0.key < $1.key }) { text += "-- appkit " + name + " at 0 ms\n" + lines.joined(separator: "\n") + "\n" }
         FileHandle.standardError.write(Data(text.utf8))
     }
 
     private func stack(_ skip: Int) -> [String] { Array(Thread.callStackSymbols.dropFirst(skip).prefix(34)) }
 
+    var muted = false
+    private var flushed = false
+    private var appKit: [String: [String]] = [:]
+    private var seen: String?
+
     func touch(_ name: String) {
-        guard enabled, opener == nil, Thread.isMainThread, isOutside() else { return }
+        guard enabled, !muted, opener == nil, Thread.isMainThread, isOutside() else { return }
         opener = [name] + stack(2)
+    }
+
+    func appKitTouch(_ name: String) {
+        guard enabled, !muted, Thread.isMainThread, isRecording() else { return }
+        let key = name + (flushed ? " after flush" : " in frame")
+        if appKit[key] == nil, appKit.count < 12 { appKit[key] = stack(2) }
+    }
+
+    var isRecording: () -> Bool = { false }
+
+    private func check(_ place: String) {
+        guard enabled, flushed, seen == nil, isOutside() else { return }
+        muted = true
+        let open = CommitMeter.shared.isImplicitOpen()
+        muted = false
+        if open { seen = place }
     }
 
     func note(_ kind: String, counted: Bool, implicit: Bool) {
@@ -37,112 +62,97 @@ public final class CommitTrace {
         let time = String(format: "%.2f", (CACurrentMediaTime() - start) * 1000)
         if counted {
             let lines = implicit ? (opener ?? ["opener unknown"]) : stack(2)
-            entries.append("-- \(kind) at \(time) ms\n" + lines.joined(separator: "\n"))
+            let place = implicit && flushed ? ", first seen open at " + (seen ?? "count") : ""
+            entries.append("-- \(kind)\(place) at \(time) ms\n" + lines.joined(separator: "\n"))
         } else if !implicit {
             entries.append("-- \(kind) at \(time) ms, not counted")
         }
-        if implicit { opener = nil }
+        if implicit {
+            opener = nil
+            seen = nil
+        }
     }
 
     func install() {
         guard enabled, !installed else { return }
         installed = true
-        for name in ["setNeedsDisplay", "setNeedsLayout", "removeFromSuperlayer", "removeAllAnimations"] { hook0(name) }
-        for name in ["setContents:", "setMask:", "setSublayers:", "addSublayer:", "setBackgroundColor:", "setFilters:", "setBackgroundFilters:", "removeAnimationForKey:", "setPath:"] { hookObject(name) }
-        for name in ["setHidden:", "setMasksToBounds:"] { hookBool(name) }
-        for name in ["setCornerRadius:", "setZPosition:", "setContentsScale:"] { hookDouble(name) }
-        for name in ["setPosition:", "setAnchorPoint:"] { hookPoint(name) }
-        for name in ["setBounds:", "setFrame:", "setContentsRect:"] { hookRect(name) }
-        hookFloat("setOpacity:")
-        hookTransform("setTransform:")
-        hookTransform("setSublayerTransform:")
-        hookAnimation()
-        hookValue()
+        for name in ["CALayer", "CAShapeLayer", "CAGradientLayer", "CATextLayer", "CAMetalLayer", "CAReplicatorLayer", "CATransformLayer", "CABackdropLayer", "CATiledLayer"] {
+            guard let type = NSClassFromString(name) else { continue }
+            hookAll(type, label: name) { CommitTrace.shared.touch($0) }
+        }
+        hookAll(object_getClass(CATransaction.self)!, label: "CATransaction", skip: ["begin", "commit", "meteredBegin", "meteredCommit", "flush", "lock", "unlock"]) { CommitTrace.shared.touch($0) }
+        hookAll(NSView.self, label: "NSView", only: ["setNeedsDisplay:", "setNeedsDisplayInRect:", "setNeedsLayout:", "setNeedsUpdateConstraints:", "addSubview:", "addSubview:positioned:relativeTo:", "removeFromSuperview", "setFrame:", "setFrameSize:", "setFrameOrigin:", "setHidden:", "addTrackingArea:", "removeTrackingArea:", "updateTrackingAreas", "invalidateIntrinsicContentSize", "updateLayer", "layout", "displayIfNeeded", "setLayer:", "setWantsLayer:", "setToolTip:", "discardCursorRects", "setAlphaValue:"]) { CommitTrace.shared.appKitTouch($0) }
+        hookAll(NSWindow.self, label: "NSWindow", only: ["displayIfNeeded", "layoutIfNeeded", "setViewsNeedDisplay:", "invalidateCursorRectsForView:", "resetCursorRects", "updateConstraintsIfNeeded", "display", "invalidateShadow", "makeFirstResponder:"]) { CommitTrace.shared.appKitTouch($0) }
         hookFlush()
+        let activities: [(CFRunLoopActivity, String)] = [(.beforeTimers, "beforeTimers"), (.beforeSources, "beforeSources"), (.beforeWaiting, "beforeWaiting"), (.afterWaiting, "afterWaiting"), (.exit, "exit")]
+        for (activity, name) in activities {
+            for order in [-3_000_000, -1, 1_000_000, 1_990_000, 1_999_998] {
+                let observer = CFRunLoopObserverCreateWithHandler(nil, activity.rawValue, true, order, { _, _ in CommitTrace.shared.check("\(name) order \(order)") })
+                CFRunLoopAddObserver(CFRunLoopGetMain(), observer, .commonModes)
+            }
+        }
+        if ProcessInfo.processInfo.environment["LOOM_COMMIT_OBSERVERS"] != nil {
+            DispatchQueue.main.asyncAfter(deadline: .now() + 2) {
+                FileHandle.standardError.write(Data(("### RUNLOOP\n" + String(describing: CFCopyDescription(CFRunLoopGetMain())) + "\n### END\n").utf8))
+            }
+        }
     }
 
-    private func method(_ name: String) -> Method? { class_getInstanceMethod(CALayer.self, NSSelectorFromString(name)) }
-
-    private func hook0(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer) -> Void = { this in CommitTrace.shared.touch(name); old(this, selector) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
+    private func hookAll(_ type: AnyClass, label: String, only: [String]? = nil, skip: [String] = [], _ action: @escaping (String) -> Void) {
+        var count: UInt32 = 0
+        guard let methods = class_copyMethodList(type, &count) else { return }
+        defer { free(methods) }
+        let prefixes = ["set", "insert", "add", "remove", "replace", "_set", "invalidate", "scroll", "resize"]
+        for index in 0..<Int(count) {
+            let method = methods[index], name = NSStringFromSelector(method_getName(method))
+            if let only { guard only.contains(name) else { continue } } else {
+                guard !skip.contains(name), prefixes.contains(where: name.hasPrefix) || name == "dealloc" else { continue }
+            }
+            hook(method, label + " " + name, action)
+        }
     }
 
-    private func hookObject(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, UnsafeRawPointer?) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, UnsafeRawPointer?) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookBool(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, Bool) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, Bool) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookFloat(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, Float) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, Float) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookDouble(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, CGFloat) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, CGFloat) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookPoint(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, CGPoint) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, CGPoint) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookRect(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, CGRect) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, CGRect) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookTransform(_ name: String) {
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, CATransform3D) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, CATransform3D) -> Void = { this, value in CommitTrace.shared.touch(name); old(this, selector, value) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookAnimation() {
-        let name = "addAnimation:forKey:"
-        guard let method = method(name) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, UnsafeRawPointer?, UnsafeRawPointer?) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, UnsafeRawPointer?, UnsafeRawPointer?) -> Void = { this, value, key in CommitTrace.shared.touch(name); old(this, selector, value, key) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
-    }
-
-    private func hookValue() {
-        let name = "setValue:forKey:"
-        guard let method = class_getClassMethod(CATransaction.self, NSSelectorFromString(name)) else { return }
-        typealias F = @convention(c) (UnsafeRawPointer, Selector, UnsafeRawPointer?, UnsafeRawPointer?) -> Void
-        let old = unsafeBitCast(method_getImplementation(method), to: F.self), selector = NSSelectorFromString(name)
-        let block: @convention(block) (UnsafeRawPointer, UnsafeRawPointer?, UnsafeRawPointer?) -> Void = { this, value, key in CommitTrace.shared.touch("CATransaction " + name); old(this, selector, value, key) }
-        method_setImplementation(method, imp_implementationWithBlock(block))
+    private func hook(_ method: Method, _ name: String, _ action: @escaping (String) -> Void) {
+        let result = method_copyReturnType(method)
+        defer { free(result) }
+        guard String(cString: result) == "v" || String(cString: result) == "Vv" else { return }
+        var words = 0, shape = ""
+        for index in 2..<max(2, method_getNumberOfArguments(method)) {
+            guard let raw = method_copyArgumentType(method, index) else { return }
+            defer { free(raw) }
+            let type = String(cString: raw).drop { "rnNoORV".contains($0) }
+            if type.hasPrefix("{CGPoint") || type.hasPrefix("{CGSize") { shape += "p" }
+            else if type.hasPrefix("{CGRect") { shape += "r" }
+            else if type.hasPrefix("{CATransform3D") || type.hasPrefix("{CGAffineTransform") { words += 1 }
+            else if type.hasPrefix("{") || type.hasPrefix("(") { return }
+            else if type == "d" || type == "f" { shape += "d" }
+            else { words += 1 }
+        }
+        let selector = method_getName(method), old = method_getImplementation(method)
+        guard words <= 3 else { return }
+        switch shape {
+        case "":
+            typealias F = @convention(c) (UInt, Selector, UInt, UInt, UInt) -> Void
+            let call = unsafeBitCast(old, to: F.self)
+            let block: @convention(block) (UInt, UInt, UInt, UInt) -> Void = { this, a, b, c in action(name); call(this, selector, a, b, c) }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        case "d":
+            typealias F = @convention(c) (UInt, Selector, UInt, UInt, UInt, Double) -> Void
+            let call = unsafeBitCast(old, to: F.self)
+            let block: @convention(block) (UInt, UInt, UInt, UInt, Double) -> Void = { this, a, b, c, x in action(name); call(this, selector, a, b, c, x) }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        case "p":
+            typealias F = @convention(c) (UInt, Selector, UInt, UInt, UInt, Double, Double) -> Void
+            let call = unsafeBitCast(old, to: F.self)
+            let block: @convention(block) (UInt, UInt, UInt, UInt, Double, Double) -> Void = { this, a, b, c, x, y in action(name); call(this, selector, a, b, c, x, y) }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        case "r":
+            typealias F = @convention(c) (UInt, Selector, UInt, UInt, UInt, Double, Double, Double, Double) -> Void
+            let call = unsafeBitCast(old, to: F.self)
+            let block: @convention(block) (UInt, UInt, UInt, UInt, Double, Double, Double, Double) -> Void = { this, a, b, c, x, y, w, h in action(name); call(this, selector, a, b, c, x, y, w, h) }
+            method_setImplementation(method, imp_implementationWithBlock(block))
+        default: return
+        }
     }
 
     private func hookFlush() {
@@ -152,6 +162,7 @@ public final class CommitTrace {
         let block: @convention(block) (UnsafeRawPointer) -> Void = { this in
             if Thread.isMainThread { CommitTrace.shared.note("flush", counted: false, implicit: false) }
             old(this, selector)
+            if Thread.isMainThread { CommitTrace.shared.flushed = true }
         }
         method_setImplementation(method, imp_implementationWithBlock(block))
     }
