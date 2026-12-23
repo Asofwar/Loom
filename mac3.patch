@@ -1,0 +1,292 @@
+diff --git a/Sources/LoomCore/ChartPaint.swift b/Sources/LoomCore/ChartPaint.swift
+new file mode 100644
+index 00000000..928d6936
+--- /dev/null
++++ b/Sources/LoomCore/ChartPaint.swift
+@@ -0,0 +1,63 @@
++import Foundation
++import LoomGeometry
++
++public struct ChartSeriesPaint: Equatable {
++    public static let lineWidth: CGFloat = 2
++    public static let fillAlpha = 0.28
++
++    public let isMitered: Bool
++    public let opacity: Double
++    public let fillOpacity: Double?
++
++    public init(type: ChartType, weight: Double, highlighting: Bool) {
++        isMitered = type == .step
++        opacity = highlighting ? 0.5 : (type.startsAtZero ? 1 : weight)
++        fillOpacity = type == .area ? weight : nil
++    }
++
++    public static func previewLineWidth(_ type: ChartType) -> CGFloat { type == .step ? 2 : 1 }
++}
++
++public enum ChartAxisLine {
++    case grid
++    case barGrid
++    case baseline
++}
++
++public struct ChartAxisPaint: Equatable {
++    public let grid: ChartAxisLine
++    public let baseline: ChartAxisLine
++    public let leftSeries: Int?
++    public let rightSeries: Int?
++
++    public init(type: ChartType, dualAxis: Bool, seriesCount: Int) {
++        let usesBarGrid = ChartAxisLayout.usesBarGrid(type: type, dualAxis: dualAxis)
++        grid = usesBarGrid ? .barGrid : .grid
++        baseline = usesBarGrid ? .barGrid : .baseline
++        leftSeries = dualAxis && seriesCount > 0 ? 0 : nil
++        rightSeries = dualAxis && seriesCount > 1 ? 1 : nil
++    }
++}
++
++extension ChartColors {
++    public subscript(line: ChartAxisLine) -> ChartTint {
++        switch line {
++        case .grid: return gridLine
++        case .barGrid: return barGridLine
++        case .baseline: return baseLine
++        }
++    }
++}
++
++public struct ChartAxisLabelLayout: Equatable {
++    public let size: CGSize
++    public let textX: CGFloat
++    public let iconOrigin: CGPoint
++
++    public init(textSize: CGSize, hasIcon: Bool) {
++        let lead: CGFloat = hasIcon ? 11 : 0
++        size = CGSize(width: ceil(textSize.width + lead + 2), height: ceil(textSize.height + 2))
++        textX = lead + 0.5
++        iconOrigin = CGPoint(x: 0.5, y: (size.height - 8) * 0.5)
++    }
++}
+diff --git a/Sources/LoomCore/ChartPlotGeometry.swift b/Sources/LoomCore/ChartPlotGeometry.swift
+index df9f8264..85f560c9 100644
+--- a/Sources/LoomCore/ChartPlotGeometry.swift
++++ b/Sources/LoomCore/ChartPlotGeometry.swift
+@@ -1,18 +1,18 @@
+ import Foundation
+ 
+-package struct ChartPlotInput {
+-    package let data: ChartData
+-    package let type: ChartType
+-    package let size: CGSize
+-    package let scale: CGFloat
+-    package let range: ClosedRange<Double>
+-    package let left: ClosedRange<Double>
+-    package let right: ClosedRange<Double>?
+-    package let weights: [Double]
+-    package var hoveredIndex: Int? = nil
+-    package var preview = false
++public struct ChartPlotInput {
++    public let data: ChartData
++    public let type: ChartType
++    public let size: CGSize
++    public let scale: CGFloat
++    public let range: ClosedRange<Double>
++    public let left: ClosedRange<Double>
++    public let right: ClosedRange<Double>?
++    public let weights: [Double]
++    public var hoveredIndex: Int? = nil
++    public var preview = false
+ 
+-    package init(data: ChartData, type: ChartType, size: CGSize, scale: CGFloat, range: ClosedRange<Double>,
++    public init(data: ChartData, type: ChartType, size: CGSize, scale: CGFloat, range: ClosedRange<Double>,
+                  left: ClosedRange<Double>, right: ClosedRange<Double>?, weights: [Double],
+                  hoveredIndex: Int? = nil, preview: Bool = false) {
+         self.data = data
+@@ -28,15 +28,15 @@ package struct ChartPlotInput {
+     }
+ }
+ 
+-package struct ChartSeriesPath<Path> {
+-    package let seriesIndex: Int
+-    package let path: Path
+-    package var stroke = false
+-    package var underlay: Path? = nil
+-    package var highlight: Path? = nil
++public struct ChartSeriesPath<Path> {
++    public let seriesIndex: Int
++    public let path: Path
++    public var stroke = false
++    public var underlay: Path? = nil
++    public var highlight: Path? = nil
+ }
+ 
+-package protocol ChartPathBuilder {
++public protocol ChartPathBuilder {
+     associatedtype Path
+     static func polyline(_ points: [CGPoint], closed: Bool) -> Path
+     static func outline(_ line: Path, step: Bool) -> Path
+@@ -45,10 +45,10 @@ package protocol ChartPathBuilder {
+     static func rectangle(_ rect: CGRect) -> Path
+ }
+ 
+-package final class ChartPlotLayout<Builder: ChartPathBuilder> {
+-    package typealias ChartPlotPath = ChartSeriesPath<Builder.Path>
++public final class ChartPlotLayout<Builder: ChartPathBuilder> {
++    public typealias ChartPlotPath = ChartSeriesPath<Builder.Path>
+ 
+-    package init() {}
++    public init() {}
+ 
+     private static var maximumOutlinedSamples: Int { 128 }
+ 
+@@ -81,7 +81,7 @@ package final class ChartPlotLayout<Builder: ChartPathBuilder> {
+     private var bars: [[CGRect]] = []
+     private var barPlot: BarPlot?
+ 
+-    package func makePaths(_ input: ChartPlotInput) -> [ChartPlotPath] {
++    public func makePaths(_ input: ChartPlotInput) -> [ChartPlotPath] {
+         let size = input.size
+         var paths: [ChartPlotPath] = []
+         if input.type != .bars && input.type != .stackedBars {
+diff --git a/Sources/LoomUI/ChartLayer.swift b/Sources/LoomUI/ChartLayer.swift
+index ce42fceb..68e6441d 100644
+--- a/Sources/LoomUI/ChartLayer.swift
++++ b/Sources/LoomUI/ChartLayer.swift
+@@ -785,8 +785,8 @@ final class ChartLayer: LoomLayer {
+ 
+     private func updateYAxis(_ axis: YAxisKey) {
+         let pr = axis.plotRect
+-        let usesBarGrid = ChartAxisLayout.usesBarGrid(type: axis.type, dualAxis: axis.dualAxis)
+-        let gridColor = usesBarGrid ? palette.barGridLine : palette.gridLine
++        let paint = ChartAxisPaint(type: axis.type, dualAxis: axis.dualAxis, seriesCount: seriesColors.count)
++        let gridColor = palette[paint.grid]
+         let active = ChartAxisLayout.activeGridTicks(
+             leftTicks: axis.leftTicks,
+             leftRange: axis.left,
+@@ -810,11 +810,11 @@ final class ChartLayer: LoomLayer {
+         }
+         for i in grid.lines.count..<gridLayers.count { gridLayers[i].isHidden = true }
+         baselineLayer.isHidden = false
+-        baselineLayer.backgroundColor = usesBarGrid ? palette.barGridLine : palette.baseLine
++        baselineLayer.backgroundColor = palette[paint.baseline]
+         baselineLayer.frame = grid.baseline
+ 
+-        let leftColor = axis.dualAxis ? seriesColors.first ?? palette.secondary : palette.secondary
+-        let rightColor = axis.dualAxis && seriesColors.count >= 2 ? seriesColors[1] : palette.secondary
++        let leftColor = paint.leftSeries.map { seriesColors[$0] } ?? palette.secondary
++        let rightColor = paint.rightSeries.map { seriesColors[$0] } ?? palette.secondary
+         updateVerticalTickLayers(&leftTickLayers, ticks: axis.leftTicks, range: axis.left, color: leftColor, currency: axis.currency, plotRect: pr, scale: axis.scale, rightAligned: false)
+         updateVerticalTickLayers(&rightTickLayers, ticks: axis.rightTicks, range: axis.right ?? axis.left, color: rightColor, currency: "", plotRect: pr, scale: axis.scale, rightAligned: true)
+     }
+@@ -878,7 +878,7 @@ final class ChartLayer: LoomLayer {
+         for index in (hasHighlight ? paths.count : 0)..<highlights.count { highlights[index].isHidden = true }
+         for (index, part) in paths.enumerated() {
+             let color = seriesColors[part.seriesIndex]
+-            let opacity = Float(drawing.weights[part.seriesIndex])
++            let paint = ChartSeriesPaint(type: drawing.type, weight: drawing.weights[part.seriesIndex], highlighting: hasHighlight)
+             let shape = seriesShapes[index]
+             shape.isHidden = false
+             shape.frame = frame
+@@ -886,20 +886,19 @@ final class ChartLayer: LoomLayer {
+             shape.fillColor = part.stroke ? nil : color
+             shape.strokeColor = part.stroke ? color : nil
+             if part.stroke {
+-                let step = drawing.type == .step
+-                shape.lineWidth = 2
+-                shape.lineJoin = step ? .miter : .round
+-                shape.lineCap = step ? .butt : .round
++                shape.lineWidth = ChartSeriesPaint.lineWidth
++                shape.lineJoin = paint.isMitered ? .miter : .round
++                shape.lineCap = paint.isMitered ? .butt : .round
+             }
+-            shape.opacity = hasHighlight ? 0.5 : (drawing.type.startsAtZero ? 1 : opacity)
++            shape.opacity = Float(paint.opacity)
+ 
+-            if hasArea {
++            if let fillOpacity = paint.fillOpacity {
+                 let gradient = areaGradients[index]
+                 gradient.isHidden = part.underlay == nil
+                 if let underlay = part.underlay {
+                     gradient.frame = frame
+-                    gradient.colors = [color.copy(alpha: 0.28) ?? color, color.copy(alpha: 0) ?? color]
+-                    gradient.opacity = opacity
++                    gradient.colors = [color.copy(alpha: ChartSeriesPaint.fillAlpha) ?? color, color.copy(alpha: 0) ?? color]
++                    gradient.opacity = Float(fillOpacity)
+                     let mask = areaMasks[index]
+                     mask.frame = frame
+                     mask.path = underlay
+diff --git a/Sources/LoomUI/ChartPlotGeometry.swift b/Sources/LoomUI/ChartPlotGeometry.swift
+index cd537490..6ebfefaa 100644
+--- a/Sources/LoomUI/ChartPlotGeometry.swift
++++ b/Sources/LoomUI/ChartPlotGeometry.swift
+@@ -14,7 +14,7 @@ enum CoreGraphicsChartPaths: ChartPathBuilder {
+     }
+ 
+     static func outline(_ line: CGPath, step: Bool) -> CGPath {
+-        line.copy(strokingWithWidth: 2, lineCap: step ? .butt : .round,
++        line.copy(strokingWithWidth: ChartSeriesPaint.lineWidth, lineCap: step ? .butt : .round,
+                   lineJoin: step ? .miter : .round, miterLimit: 10)
+     }
+ 
+@@ -46,9 +46,8 @@ extension ChartPlotLayout where Builder == CoreGraphicsChartPaths {
+         let ctx = bitmap.context
+         ctx.translateBy(x: 0, y: height)
+         ctx.scaleBy(x: input.scale, y: -input.scale)
+-        let step = input.type == .step
+-        ctx.setLineWidth(step ? 2 : 1)
+-        ctx.setLineJoin(step ? .miter : .round)
++        ctx.setLineWidth(ChartSeriesPaint.previewLineWidth(input.type))
++        ctx.setLineJoin(input.type == .step ? .miter : .round)
+         for part in makePaths(input) {
+             ctx.addPath(part.path)
+             if part.stroke {
+diff --git a/Sources/LoomUI/ChartTextCache.swift b/Sources/LoomUI/ChartTextCache.swift
+index 56861414..0a7b3a76 100644
+--- a/Sources/LoomUI/ChartTextCache.swift
++++ b/Sources/LoomUI/ChartTextCache.swift
+@@ -54,6 +54,14 @@ struct ChartPalette {
+         self.skeletonShine = LoomTheme.rgb(colors.skeletonShine)
+     }
+ 
++    subscript(line: ChartAxisLine) -> CGColor {
++        switch line {
++        case .grid: return gridLine
++        case .barGrid: return barGridLine
++        case .baseline: return baseLine
++        }
++    }
++
+     func seriesColor(_ s: ChartSeries, index: Int, theme: LoomTheme) -> CGColor {
+         if isDark, let dark = s.darkColor, let c = theme.colorOrNil(dark) { return c }
+         if let light = s.color, let c = theme.colorOrNil(light) { return c }
+@@ -142,11 +150,9 @@ enum ChartTextCache {
+         var descent: CGFloat = 0
+         var leading: CGFloat = 0
+         let rawW = CGFloat(CTLineGetTypographicBounds(line, &ascent, &descent, &leading))
+-        let iconLead: CGFloat = currencyIcon.isEmpty ? 0 : 11
+-        let ptW = ceil(rawW + iconLead + 2)
+-        let ptH = ceil(ascent + descent + 2)
+-        let pw = Int(ceil(ptW * s))
+-        let ph = Int(ceil(ptH * s))
++        let layout = ChartAxisLabelLayout(textSize: CGSize(width: rawW, height: ascent + descent), hasIcon: !currencyIcon.isEmpty)
++        let pw = Int(ceil(layout.size.width * s))
++        let ph = Int(ceil(layout.size.height * s))
+         guard pw > 0, ph > 0, let bitmap = LoomBitmap(width: pw, height: ph, space: space) else { return nil }
+         let ctx = bitmap.context
+         ctx.translateBy(x: 0, y: CGFloat(ph))
+@@ -155,12 +161,12 @@ enum ChartTextCache {
+         ctx.setShouldSmoothFonts(true)
+ 
+         if !currencyIcon.isEmpty {
+-            drawCurrencyIcon(currencyIcon, in: ctx, origin: CGPoint(x: 0.5, y: (ptH - 8) * 0.5), color: color)
++            drawCurrencyIcon(currencyIcon, in: ctx, origin: layout.iconOrigin, color: color)
+         }
+-        draw(line, in: ctx, at: CGPoint(x: iconLead + 0.5, y: ceil(ascent) + 0.5))
++        draw(line, in: ctx, at: CGPoint(x: layout.textX, y: ceil(ascent) + 0.5))
+ 
+         guard let img = bitmap.makeImage() else { return nil }
+-        let out = (img, CGSize(width: ptW, height: ptH))
++        let out = (img, layout.size)
+         if images.count > 1024 { images.removeAll(keepingCapacity: true) }
+         images[key] = out
+         return out
