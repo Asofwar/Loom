@@ -61,7 +61,7 @@ final class StepSliderLayer: LoomLayer {
     private var mirrored = false
     private var textsMirrored = false
     var now: () -> CFTimeInterval = { CACurrentMediaTime() }
-    var schedule: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    var schedule: (TimeInterval, DispatchWorkItem) -> Void = { LoomMainProbe.asyncAfter(deadline: .now() + $0, execute: $1) }
     var lensEnabled: () -> Bool = { LoomControlLens.enabled() && LoomLensLayers.available }
 
     override func commonInit() {

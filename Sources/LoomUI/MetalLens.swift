@@ -52,16 +52,16 @@ final class LoomMetalLens {
             springs.move(to: frame, progress: Double(progress), receipt: LoomMetalGlass.clock?() ?? LoomScreenFrames.shared.hostTime())
             startQueued(waiting: true)
         }
-        DispatchQueue.main.async { [weak self] in self?.draw() }
+        LoomMainProbe.async { [weak self] in self?.draw() }
         guard link == nil, !LoomMetalGlass.stills else { return }
         link = LoomScreenFrames.shared.link(maxFps: 0) { [weak self] _ in
             guard let self else { return }
             self.startQueued(waiting: false)
-            DispatchQueue.main.async { [weak self] in self?.draw() }
+            LoomMainProbe.async { [weak self] in self?.draw() }
             if self.springs.isSettled(at: LoomMetalLens.now()), self.inFlight == 0 {
                 self.link?.invalidate()
                 self.link = nil
-                DispatchQueue.main.async { [weak self] in self?.draw() }
+                LoomMainProbe.async { [weak self] in self?.draw() }
             }
         }
     }

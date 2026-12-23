@@ -90,7 +90,7 @@ public class WindowSaver: NSObject, NSCoding {
             user.synchronize()
         }
         pendingSave = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + 0.5, execute: work)
     }
 
     deinit {

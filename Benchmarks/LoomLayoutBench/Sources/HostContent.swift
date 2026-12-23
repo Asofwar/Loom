@@ -29,7 +29,7 @@ final class HostImages: LoomImageSource {
         pending += 1
         queue.async { [weak self] in
             let image = Self.resized(Self.originals[number % Self.originals.count], width: min(width, 1024))
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 self?.ready[key] = image
                 self?.pending -= 1
                 if !cancelled { update(image, true) }

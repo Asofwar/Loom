@@ -130,7 +130,7 @@ public final class LoomShaders {
         let options = MTLCompileOptions()
         options.fastMathEnabled = true
         device.makeLibrary(source: program, options: options) { library, error in
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 let s = LoomShaders.shared
                 if let library { s.documentLibraries[key] = library } else { s.failures[key] = error?.localizedDescription ?? "compile failed" }
                 let waiting = s.compiling.removeValue(forKey: key) ?? []
@@ -303,7 +303,7 @@ public final class LoomShaders {
     static func scheduleCaptures() {
         guard !captureScheduled else { return }
         captureScheduled = true
-        DispatchQueue.main.async {
+        LoomMainProbe.async {
             captureScheduled = false
             guard let s = instance else { return }
             autoreleasepool {
@@ -321,7 +321,7 @@ public final class LoomShaders {
     static func contentsChanged() {
         guard !refreshScheduled else { return }
         refreshScheduled = true
-        DispatchQueue.main.async {
+        LoomMainProbe.async {
             refreshScheduled = false
             CATransaction.begin()
             CATransaction.setDisableActions(true)
@@ -491,7 +491,7 @@ final class LoomShaderSurfacePool {
     private func scheduleDrain() {
         guard !draining, !idle.isEmpty else { return }
         draining = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomShaderSurfacePool.lifetime) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + LoomShaderSurfacePool.lifetime) { [weak self] in
             guard let self else { return }
             self.draining = false
             let cutoff = CACurrentMediaTime() - LoomShaderSurfacePool.lifetime
@@ -1190,7 +1190,7 @@ final class LoomShaderState {
                     buffer.present(next)
                     buffer.commit()
                 }
-                DispatchQueue.main.async { self?.framesInFlight -= 1 }
+                LoomMainProbe.async { self?.framesInFlight -= 1 }
             }
         } else {
             guard let frame = frames.next(width: pw, height: ph, space: drawSpace, resizable: plain) else {
@@ -1247,7 +1247,7 @@ final class LoomShaderState {
         LoomSoftwarePasses.queue.async { [weak self] in
             guard work.isLatest(generation) else { return }
             let blurred = LoomSoftwarePasses.apply(shown, to: captured, size: size, scale: scale)
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 guard let self, work.isLatest(generation), let owner = self.owner, owner.shader === self else { return }
                 guard let blurred else {
                     owner.endShading()
@@ -1284,7 +1284,7 @@ final class LoomShaderState {
         needsDraw = true
         guard !retrying else { return }
         retrying = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.004) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + 0.004) { [weak self] in
             guard let self else { return }
             self.retrying = false
             guard self.needsDraw else { return }
@@ -1381,7 +1381,7 @@ final class LoomShaderState {
             buffer.addCompletedHandler { [weak self] b in
                 let t = b.gpuEndTime - b.gpuStartTime
                 guard t > 0 else { return }
-                DispatchQueue.main.async { self?.recordGPUTime(t) }
+                LoomMainProbe.async { self?.recordGPUTime(t) }
             }
         }
     }

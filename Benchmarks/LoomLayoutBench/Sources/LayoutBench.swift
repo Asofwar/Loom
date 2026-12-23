@@ -30,6 +30,7 @@ public final class LayoutBench {
         HostImages.prepare()
         StickerPlayer.prepare()
         CommitMeter.shared.install()
+        LoomMainProbe.after = { CommitTrace.shared.ranBlock($0, $1) }
         MainLoop.shared.install()
     }
 

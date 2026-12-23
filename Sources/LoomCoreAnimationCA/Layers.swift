@@ -626,7 +626,7 @@ public final class LoomCaptureHintPill {
         hideWork?.cancel()
         let work = DispatchWorkItem { [weak self] in self?.fadeOut() }
         hideWork = work
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomCaptureHintPill.visibleDuration, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + LoomCaptureHintPill.visibleDuration, execute: work)
     }
 
     public func hide() {

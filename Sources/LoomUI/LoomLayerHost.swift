@@ -81,7 +81,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
             runtime.cancelScheduledActions()
             content.removeFromSuperlayer()
         }
-        if Thread.isMainThread { teardown() } else { DispatchQueue.main.async(execute: teardown) }
+        if Thread.isMainThread { teardown() } else { LoomMainProbe.async(execute: teardown) }
     }
 
     public var size: CGSize {
@@ -200,7 +200,7 @@ public final class LoomLayerHost: LoomRuntimeDelegate {
     }
 
     private func updateLater() {
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self, self.cycle.isScheduled else { return }
             self.update(force: false)
         }

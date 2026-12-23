@@ -789,7 +789,7 @@ public enum LoomStandardLibrary {
             }
             let item = DispatchWorkItem { call.reply(.bool(true)) }
             call.onCancel { item.cancel() }
-            DispatchQueue.main.asyncAfter(deadline: .now() + ms / 1000.0, execute: item)
+            LoomMainProbe.asyncAfter(deadline: .now() + ms / 1000.0, execute: item)
         }
         l.implementSource("time.frame") { args, call, emit in
             let running = args.count > 2 ? args[2].isTruthy : true

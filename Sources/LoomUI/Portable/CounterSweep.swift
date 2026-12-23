@@ -72,7 +72,7 @@ final class CounterSweeper {
     private var entries: [Entry] = []
     private var due = TimeInterval.infinity
 
-    init(now: @escaping () -> TimeInterval, schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }) {
+    init(now: @escaping () -> TimeInterval, schedule: @escaping (TimeInterval, @escaping () -> Void) -> Void = { LoomMainProbe.asyncAfter(deadline: .now() + $0, execute: $1) }) {
         self.now = now
         self.schedule = schedule
     }

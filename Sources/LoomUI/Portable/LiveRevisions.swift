@@ -89,7 +89,7 @@ public final class LoomLiveRevisions {
     }
 
     package func notify(id: String) {
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             self.lock.lock()
             let callbacks = self.subscribers[id].map { Array($0.values) } ?? []

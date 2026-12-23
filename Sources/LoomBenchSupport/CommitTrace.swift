@@ -18,6 +18,7 @@ public final class CommitTrace {
         appKit = [:]
         flushed = false
         seen = nil
+        blocks = []
         start = CACurrentMediaTime()
     }
 
@@ -25,6 +26,7 @@ public final class CommitTrace {
         guard enabled, commits > 1 else { return }
         var text = "=== \(name) frame \(frame) commits \(Int(commits)) at \(String(format: "%.3f", start - origin)) s\n"
         for entry in entries { text += entry + "\n" }
+        if !blocks.isEmpty { text += "-- blocks at 0 ms\n" + blocks.joined(separator: "\n") + "\n" }
         for (name, lines) in appKit.sorted(by: { $0.key < $1.key }) { text += "-- appkit " + name + " at 0 ms\n" + lines.joined(separator: "\n") + "\n" }
         FileHandle.standardError.write(Data(text.utf8))
     }
@@ -35,6 +37,25 @@ public final class CommitTrace {
     private var flushed = false
     private var appKit: [String: [String]] = [:]
     private var seen: String?
+    private var blocks: [String] = []
+
+    public func ranBlock(_ file: String, _ line: UInt) {
+        guard enabled, !muted, flushed, isRecording() else { return }
+        let place = "\(file):\(line)"
+        if blocks.count < 40 { blocks.append(place) }
+        check("block " + place)
+    }
+
+    func verified(_ name: String) {
+        guard enabled, !muted, flushed, seen == nil, opener == nil, Thread.isMainThread, isOutside() else { return }
+        muted = true
+        let open = CommitMeter.shared.isImplicitOpen()
+        muted = false
+        if open {
+            seen = name
+            opener = [name] + stack(2)
+        }
+    }
 
     func touch(_ name: String) {
         guard enabled, !muted, opener == nil, Thread.isMainThread, isOutside() else { return }
@@ -84,6 +105,8 @@ public final class CommitTrace {
         hookAll(NSView.self, label: "NSView", only: ["setNeedsDisplay:", "setNeedsDisplayInRect:", "setNeedsLayout:", "setNeedsUpdateConstraints:", "addSubview:", "addSubview:positioned:relativeTo:", "removeFromSuperview", "setFrame:", "setFrameSize:", "setFrameOrigin:", "setHidden:", "addTrackingArea:", "removeTrackingArea:", "updateTrackingAreas", "invalidateIntrinsicContentSize", "updateLayer", "layout", "displayIfNeeded", "setLayer:", "setWantsLayer:", "setToolTip:", "discardCursorRects", "setAlphaValue:"]) { CommitTrace.shared.appKitTouch($0) }
         hookAll(NSWindow.self, label: "NSWindow", only: ["displayIfNeeded", "layoutIfNeeded", "setViewsNeedDisplay:", "invalidateCursorRectsForView:", "resetCursorRects", "updateConstraintsIfNeeded", "display", "invalidateShadow", "makeFirstResponder:"]) { CommitTrace.shared.appKitTouch($0) }
         hookFlush()
+        for name in ["presentationLayer", "modelLayer", "animationKeys", "animationForKey:", "layoutIfNeeded", "displayIfNeeded", "layoutSublayers", "display", "dealloc", "layoutManager", "actionForKey:"] { hookVerified(CALayer.self, name) }
+        if let type = NSClassFromString("LoomCoreAnimationCA.LoomAnimationCompletion") { hookVerified(type, "animationDidStop:finished:") }
         let activities: [(CFRunLoopActivity, String)] = [(.beforeTimers, "beforeTimers"), (.beforeSources, "beforeSources"), (.beforeWaiting, "beforeWaiting"), (.afterWaiting, "afterWaiting"), (.exit, "exit")]
         for (activity, name) in activities {
             for order in [-3_000_000, -1, 1_000_000, 1_990_000, 1_999_998] {
@@ -106,10 +129,22 @@ public final class CommitTrace {
         for index in 0..<Int(count) {
             let method = methods[index], name = NSStringFromSelector(method_getName(method))
             if let only { guard only.contains(name) else { continue } } else {
-                guard !skip.contains(name), prefixes.contains(where: name.hasPrefix) || name == "dealloc" else { continue }
+                guard !skip.contains(name), prefixes.contains(where: name.hasPrefix) else { continue }
             }
             hook(method, label + " " + name, action)
         }
+    }
+
+    private func hookVerified(_ type: AnyClass, _ name: String) {
+        guard let method = class_getInstanceMethod(type, NSSelectorFromString(name)) else { return }
+        typealias F = @convention(c) (UInt, Selector, UInt, UInt) -> UInt
+        let call = unsafeBitCast(method_getImplementation(method), to: F.self), selector = method_getName(method)
+        let block: @convention(block) (UInt, UInt, UInt) -> UInt = { this, a, b in
+            let result = call(this, selector, a, b)
+            CommitTrace.shared.verified("after " + name)
+            return result
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
     }
 
     private func hook(_ method: Method, _ name: String, _ action: @escaping (String) -> Void) {

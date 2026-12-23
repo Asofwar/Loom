@@ -62,7 +62,7 @@ final class LoomGlassBackends {
 
     func prepare() {
         guard requested == .gpui else { return }
-        DispatchQueue.main.async { _ = self.gpui }
+        LoomMainProbe.async { _ = self.gpui }
     }
 
     private func changed() {

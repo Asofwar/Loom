@@ -1,3 +1,4 @@
+import LoomCore
 import Foundation
 
 enum LoomMainStall {
@@ -6,7 +7,7 @@ enum LoomMainStall {
         let env = ProcessInfo.processInfo.environment
         guard let ms = Double(env["TG_DEBUG_MAIN_STALL_MS"] ?? ""), ms > 0 else { return false }
         let every = Double(env["TG_DEBUG_MAIN_STALL_EVERY_MS"] ?? "").map { max(ms + 50, $0) / 1000 } ?? 2
-        DispatchQueue.main.async {
+        LoomMainProbe.async {
             let timer = Timer(timeInterval: every, repeats: true) { _ in
                 usleep(useconds_t(ms * 1000))
             }

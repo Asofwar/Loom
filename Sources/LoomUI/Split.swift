@@ -433,7 +433,7 @@ public final class LoomSplit {
     }
 
     public func update(_ forceNotice: Bool = false) {
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             self.forceNotice = forceNotice
             self.needsLayout = true

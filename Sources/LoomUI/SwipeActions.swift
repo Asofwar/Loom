@@ -559,7 +559,7 @@ final class LoomSwipeSession {
             if delay <= 0 {
                 buttons[change.index].setIconPlaying(change.playing)
             } else {
-                DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+                LoomMainProbe.asyncAfter(deadline: .now() + delay) { [weak self] in
                     guard let self, self.generation == generation else { return }
                     self.buttons[change.index].setIconPlaying(change.playing)
                 }
@@ -809,7 +809,7 @@ extension LoomView {
         let now = CACurrentMediaTime()
         s.tracking = false
         s.completion = { [weak self, weak s] in
-            DispatchQueue.main.asyncAfter(deadline: .now() + LoomSwipeRun.fillHold) {
+            LoomMainProbe.asyncAfter(deadline: .now() + LoomSwipeRun.fillHold) {
                 guard let self = self, let s = s, self.isLiveReveal(s), s.motion.state == .filling else { return }
                 let now = CACurrentMediaTime()
                 s.close(at: now, animated: !LoomMotionPreferences.reduceMotion)
@@ -860,7 +860,7 @@ extension LoomView {
         } else if option.closeOnUpdate {
             s.run.awaitUpdate()
             settleReveal(s, CACurrentMediaTime())
-            DispatchQueue.main.asyncAfter(deadline: .now() + LoomSwipeRun.updateTimeout) { [weak self, weak s] in
+            LoomMainProbe.asyncAfter(deadline: .now() + LoomSwipeRun.updateTimeout) { [weak self, weak s] in
                 guard let self, let s, self.revealSession === s, s.closingAfterOptionsUpdate else { return }
                 self.closeReveal()
             }

@@ -184,7 +184,7 @@ public final class LoomLazyTextSearch {
     deinit {
         if retainsSelection {
             if Thread.isMainThread { view?.activeTextSearches -= 1 }
-            else { DispatchQueue.main.async { [weak view] in view?.activeTextSearches -= 1 } }
+            else { LoomMainProbe.async { [weak view] in view?.activeTextSearches -= 1 } }
         }
     }
 

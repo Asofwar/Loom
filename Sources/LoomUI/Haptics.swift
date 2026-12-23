@@ -13,7 +13,7 @@ final class LoomHapticState {
 public enum LoomHaptics {
     public static var performer: LoomHapticPerformer = LoomSystemHapticPerformer()
     public static var schedule: (Double, @escaping () -> Void) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: work)
     }
     public static var presentedOverride: Bool?
 

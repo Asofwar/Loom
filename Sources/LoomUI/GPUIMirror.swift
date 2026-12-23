@@ -1,4 +1,5 @@
 #if (DEBUG || LOOM_BENCH) && os(macOS)
+import LoomCore
 import AppKit
 import LoomGeometry
 
@@ -1375,7 +1376,7 @@ final class GPUIWindowMirror: GPUIWindowBackend {
             let made = LoomGPUIRenderer.call(["create", surfaceLayer] + arguments) as? NSNumber
             guard let made, made.uint64Value != 0 else {
                 NSLog("Loom GPUI: no surface for a window, it stays on Core Animation")
-                if let content = target.window.contentView { DispatchQueue.main.async { LoomGPUIHost.returnToPictures(content) } }
+                if let content = target.window.contentView { LoomMainProbe.async { LoomGPUIHost.returnToPictures(content) } }
                 return .failed
             }
             handle = made
@@ -1394,7 +1395,7 @@ extension LoomGPUIHost {
     static func attach(_ window: NSWindow) {
         guard enabled, surfaces[ObjectIdentifier(window)]?.window !== window else { return }
         guard LoomGPUIRenderer.shared != nil else {
-            if LoomGPUIOverlay.enabled, let content = window.contentView { DispatchQueue.main.async { returnToPictures(content) } }
+            if LoomGPUIOverlay.enabled, let content = window.contentView { LoomMainProbe.async { returnToPictures(content) } }
             return
         }
         surfaces[ObjectIdentifier(window)] = LoomGPUIWindowSurface(window: window)

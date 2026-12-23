@@ -49,7 +49,7 @@ public extension LoomView {
     }
 
     func announceLayoutChange(focusingFirst: Bool = false) {
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             guard focusingFirst else { return self.postLayoutChange() }
             guard self.window?.isVisible == true, let first = self.accessibilityChildren()?.first else { return }

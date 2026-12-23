@@ -1,3 +1,4 @@
+import LoomCore
 import Foundation
 
 public final class LoomSpinnerBinding {
@@ -23,7 +24,7 @@ public final class LoomSpinnerBinding {
                 binding.holders -= 1
                 if binding.holders == 0 { binding.update(false) }
             }
-            if Thread.isMainThread { release() } else { DispatchQueue.main.async(execute: release) }
+            if Thread.isMainThread { release() } else { LoomMainProbe.async(execute: release) }
         }
     }
 

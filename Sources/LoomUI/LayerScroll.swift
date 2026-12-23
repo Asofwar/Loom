@@ -44,7 +44,7 @@ final class LoomLayerScrollMotion {
     private weak var wheeled: Element?
     private var wheelEnd: DispatchWorkItem?
     var scheduleLiveEndWork: (Double, DispatchWorkItem) -> Void = {
-        DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1)
+        LoomMainProbe.asyncAfter(deadline: .now() + $0, execute: $1)
     }
 
     init(view: LoomView) {

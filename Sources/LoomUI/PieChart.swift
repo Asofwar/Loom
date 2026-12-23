@@ -227,7 +227,7 @@ final class PieChartLayer: LoomLayer {
         guard let view = (host?.delegate as AnyObject?) as? LoomView else {
             countGeneration += 1
             let generation = countGeneration
-            DispatchQueue.main.async { [weak self] in
+            LoomMainProbe.async { [weak self] in
                 guard let self = self, self.countGeneration == generation, self.countUp.isRunning else { return }
                 self.startTicking()
             }

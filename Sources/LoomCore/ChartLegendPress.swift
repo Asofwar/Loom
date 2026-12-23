@@ -36,7 +36,7 @@ public final class ChartLegendPress {
 
     public static func wait(_ delay: Double, _ work: @escaping () -> Void) -> () -> Void {
         let item = DispatchWorkItem(block: work)
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: item)
         return { item.cancel() }
     }
 

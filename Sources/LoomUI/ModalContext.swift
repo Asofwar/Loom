@@ -39,7 +39,7 @@ public enum LoomModalMorphContext {
 
     public static func register(image: CGImage, screenRect: CGRect) {
         let registration = handoff.register(image: image, screenRect: screenRect, at: CFAbsoluteTimeGetCurrent())
-        DispatchQueue.main.asyncAfter(deadline: .now() + ModalMorphSource.snapshotExpiry) {
+        LoomMainProbe.asyncAfter(deadline: .now() + ModalMorphSource.snapshotExpiry) {
             handoff.expire(registration)
         }
     }

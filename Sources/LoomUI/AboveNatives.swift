@@ -277,7 +277,7 @@ extension Renderer {
         let retiring = sublayers.compactMap { $0.animation(forKey: "retire")?.duration }
         switch LoomRaisedRetirement(animation: animation, fade: fade, retiring: retiring, empty: sublayers.isEmpty) {
         case let .remove(delay):
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay) { l.removeFromSuperlayer() }
+            LoomMainProbe.asyncAfter(deadline: .now() + delay) { l.removeFromSuperlayer() }
         case .removeNow:
             l.removeFromSuperlayer()
         case let .fadeOut(duration):
@@ -364,7 +364,7 @@ extension LoomView {
             if below { belowView = nil } else { raisedView = nil }
             return true
         case let .retry(wait, tries):
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in
+            LoomMainProbe.asyncAfter(deadline: .now() + wait) { [weak self] in
                 self?.prunePlane(below: below, delay: LoomRaisedPrune.retryDelay, tries: tries)
             }
             return false
@@ -443,7 +443,7 @@ extension LoomView {
             scrollRaisedViews[id] = nil
         }
         guard waiting, retry else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.5) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + 0.5) { [weak self] in
             self?.pruneScrollRaisedViews(retry: false)
         }
     }

@@ -133,7 +133,7 @@ public final class LoomOverrideWatcher {
             let version = revision.current
             lock.unlock()
             let result = prepare()
-            DispatchQueue.main.async { [weak self] in
+            LoomMainProbe.async { [weak self] in
                 if self?.revision.isLatest(version) == true { apply(result) }
             }
         }

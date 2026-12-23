@@ -1319,7 +1319,7 @@ public final class LoomRuntime {
                 return true
             },
             send: { [weak self] name, values in
-                DispatchQueue.main.async {
+                LoomMainProbe.async {
                     guard token.live else { return }
                     self?.handle(name, values)
                 }
@@ -2829,7 +2829,7 @@ public final class LoomRuntime {
     private func publishOffMain(slot: Int, _ value: Value, notifyChange: Bool, token: SourceToken? = nil) {
         guard slot >= 0, slot < document.state.count else { return }
         guard LoomListOps.enabled, LoomListOps.offMain, let targets = offMainHub().targetsBySlot[slot], !targets.isEmpty else {
-            DispatchQueue.main.async { [self] in
+            LoomMainProbe.async { [self] in
                 if token?.live == false { return }
                 if let successor {
                     if !notifyChange { successor.set(document.state[slot].name, value) }
@@ -2863,7 +2863,7 @@ public final class LoomRuntime {
         state.inFlight += 1
         state.lock.unlock()
         _ = dropValue
-        DispatchQueue.main.async { [self] in
+        LoomMainProbe.async { [self] in
             applyOffMain(slot: slot, state: state, delivery: delivery, value: value, expected: expected, ticket: ticket, notifyChange: notifyChange, token: token)
         }
     }
@@ -3946,7 +3946,7 @@ public final class LoomRuntime {
     }
 
     private lazy var callSend: (String, [Value]) -> Void = { [weak self] name, values in
-        DispatchQueue.main.async { self?.handle(name, values) }
+        LoomMainProbe.async { self?.handle(name, values) }
     }
 
     private func listCount(_ slot: Int) -> Int? {
@@ -4421,7 +4421,7 @@ public final class LoomRuntime {
             if index > 0, token.isCancelled { break }
             let branchToken = group?.tokens[index] ?? token
             let call = LoomCall(id: callId, origin: delegate, trust: trust, token: branchToken, send: { [weak self] name, values in
-                DispatchQueue.main.async {
+                LoomMainProbe.async {
                     guard !branchToken.isCancelled else { return }
                     self?.handle(name, values)
                 }
@@ -4437,7 +4437,7 @@ public final class LoomRuntime {
         if immediateOnMain && Thread.isMainThread {
             drainAsyncCompletions()
         } else if shouldSchedule {
-            DispatchQueue.main.async { [weak self] in
+            LoomMainProbe.async { [weak self] in
                 self?.drainAsyncCompletions()
             }
         }
@@ -4487,7 +4487,7 @@ public final class LoomRuntime {
         if more && !state.drainScheduled {
             state.drainScheduled = true
             state.queueLock.unlock()
-            DispatchQueue.main.async { [weak self] in self?.drainAsyncCompletions() }
+            LoomMainProbe.async { [weak self] in self?.drainAsyncCompletions() }
         } else {
             state.queueLock.unlock()
         }

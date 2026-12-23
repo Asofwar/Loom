@@ -25,7 +25,7 @@ extension LoomPendingRevealHost {
     func schedulePendingReveal() {
         guard !pendingRevealScheduled, let pending = pendingReveal, pending.isDue(isPresent: element(id: pending.id) != nil) else { return }
         pendingRevealScheduled = true
-        DispatchQueue.main.async { [weak self] in self?.runPendingReveal(pending) }
+        LoomMainProbe.async { [weak self] in self?.runPendingReveal(pending) }
     }
 
     private func runPendingReveal(_ pending: LoomPendingReveal) {

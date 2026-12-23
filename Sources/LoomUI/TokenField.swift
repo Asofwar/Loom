@@ -74,7 +74,7 @@ final class LoomTokenFieldControl: LoomHostProvider, LoomFocusProvider, LoomHost
         case .none: break
         case .show: field.setString(element.style.text)
         case .report:
-            DispatchQueue.main.async { [weak self] in
+            LoomMainProbe.async { [weak self] in
                 guard let self else { return }
                 self.report(self.field.query)
             }

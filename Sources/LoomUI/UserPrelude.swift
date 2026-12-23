@@ -43,7 +43,7 @@ public final class LoomUserPrelude {
             done = true
             completion = nil
             lock.unlock()
-            if let call { DispatchQueue.main.async(execute: call) }
+            if let call { LoomMainProbe.async(execute: call) }
         }
     }
 
@@ -537,7 +537,7 @@ public final class LoomUserPrelude {
     public func prepareSwitch(_ skin: LoomScreenResolver.Skin, cancelled: @escaping () -> Bool, completion: @escaping (Bool) -> Void) {
         guard !cancelled() else { return }
         guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
-            return DispatchQueue.main.async { completion(true) }
+            return LoomMainProbe.async { completion(true) }
         }
         let key = text.digest(after: "skin-v2\n")
         let open = subscribedIDs?() ?? []
@@ -554,10 +554,10 @@ public final class LoomUserPrelude {
                         decoded[id] = Resolved(key: entry.key, document: doc, cost: bytes * Self.decodedCostFactor)
                     } else {
                         locked { stashed.removeAll { $0.key == key && $0.url == skin.source } }
-                        return DispatchQueue.main.async { completion(false) }
+                        return LoomMainProbe.async { completion(false) }
                     }
                 }
-                DispatchQueue.main.async { [self, decoded] in
+                LoomMainProbe.async { [self, decoded] in
                     guard !cancelled() else { return }
                     let latest = subscribedIDs?() ?? []
                     guard latest.isSubset(of: open), missing(latest, in: table).isEmpty else {
@@ -573,7 +573,7 @@ public final class LoomUserPrelude {
 
     public func prepare(_ skin: LoomScreenResolver.Skin, within timeout: TimeInterval?, priority: QualityOfService = .userInitiated, cancelled: @escaping () -> Bool = { false }, completion: @escaping () -> Void) {
         guard let host = locked({ self.host }), let text = skin.preludeText, host.resolver.userComponents() == nil else {
-            DispatchQueue.main.async(execute: completion)
+            LoomMainProbe.async(execute: completion)
             return
         }
         let key = text.digest(after: "skin-v2\n")
@@ -581,7 +581,7 @@ public final class LoomUserPrelude {
         let seed = locked { known(key: key, url: skin.source) }
         let wanted = missing(open, in: seed)
         guard !wanted.isEmpty else {
-            DispatchQueue.main.async(execute: completion)
+            LoomMainProbe.async(execute: completion)
             return
         }
         let preparation = Preparation(key: key, url: skin.source, seed: seed, completion: completion)
@@ -725,7 +725,7 @@ public final class LoomUserPrelude {
     }
 
     private func relieveAllocator() {
-        DispatchQueue.main.async { LoomCaches.relieveAllocatorSoon(after: 1) }
+        LoomMainProbe.async { LoomCaches.relieveAllocatorSoon(after: 1) }
     }
 
     private func warm(_ list: [Screen]?, skin: LoomScreenResolver.Skin?, ids: Set<String>?, prelude: LoomPreludeText, preludeKey: String, generation: Int, host: Host, started: Date) {

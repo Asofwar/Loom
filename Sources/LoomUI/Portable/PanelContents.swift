@@ -1,3 +1,4 @@
+import LoomCore
 import Foundation
 
 public enum LoomPanelContents {
@@ -16,7 +17,7 @@ public enum LoomPanelContents {
     static func contentsChanged() {
         guard watchers > 0, !scheduled else { return }
         scheduled = true
-        DispatchQueue.main.async {
+        LoomMainProbe.async {
             scheduled = false
             NotificationCenter.default.post(name: changed, object: nil)
         }

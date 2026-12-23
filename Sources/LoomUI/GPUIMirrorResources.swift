@@ -520,7 +520,7 @@ final class GPUIMirrorResources {
         let epoch = epoch
         Self.queue.async { [weak self] in
             let upload = conversion.finish()
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 guard let self, self.epoch == epoch else { return }
                 entry.converting = false
                 guard self.images[key] === entry else { return }

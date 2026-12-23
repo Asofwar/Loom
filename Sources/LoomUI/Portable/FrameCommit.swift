@@ -35,7 +35,7 @@ enum LoomFrameCommit {
             }
         }
         guard result.shouldScheduleDrain else { return }
-        DispatchQueue.main.async {
+        LoomMainProbe.async {
             guard scheduler.finishScheduledDrain() else { return }
             drainOwnTransaction()
         }
@@ -86,7 +86,7 @@ enum LoomFrameCommit {
 
     private static func scheduleTimedWork(_ pending: [LoomFrameCommitScheduler.TimedWork]) {
         for item in pending {
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, item.due - LoomHostClock.now), execute: item.work)
+            LoomMainProbe.asyncAfter(deadline: .now() + max(0, item.due - LoomHostClock.now), execute: item.work)
         }
     }
 
@@ -157,7 +157,7 @@ enum LoomRetiredContents {
     static func releaseLater() {
         guard !retired.isEmpty, !hopScheduled else { return }
         hopScheduled = true
-        DispatchQueue.main.async {
+        LoomMainProbe.async {
             hopScheduled = false
             release()
         }

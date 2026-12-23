@@ -714,7 +714,7 @@ public extension NSView {
 
 enum VoiceBlobFrame {
     static func scheduleStart(_ flush: @escaping () -> Void) {
-        if !LoomFrameCommit.inNextFrame(flush) { DispatchQueue.main.async(execute: flush) }
+        if !LoomFrameCommit.inNextFrame(flush) { LoomMainProbe.async(execute: flush) }
     }
 }
 

@@ -96,7 +96,7 @@ public final class LoomDocumentScope {
         messages.append((topic, payload))
         guard !scheduled else { return }
         scheduled = true
-        DispatchQueue.main.async { [weak self] in self?.deliver() }
+        LoomMainProbe.async { [weak self] in self?.deliver() }
     }
 
     private func deliver() {

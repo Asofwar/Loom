@@ -515,7 +515,7 @@ final class RadialProgressLayer: LoomLayer {
         guard let view = (host?.delegate as AnyObject?) as? LoomView else {
             guard !retryPending else { return }
             retryPending = true
-            DispatchQueue.main.async { [weak self] in
+            LoomMainProbe.async { [weak self] in
                 guard let self = self else { return }
                 self.retryPending = false
                 if self.horizon > self.now() { self.startTicking() } else { self.tick() }

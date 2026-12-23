@@ -347,7 +347,7 @@ extension Renderer {
 
     private func settleHeldGlass(_ slot: LoomHostedGlassSlot, owner l: LoomLayer, after delay: Double) {
         let generation = LoomHostedGlassPoolPolicy.advanceSettlement(&slot.settleGeneration)
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0, delay)) { [weak slot, weak l] in
+        LoomMainProbe.asyncAfter(deadline: .now() + max(0, delay)) { [weak slot, weak l] in
             guard let slot, let l, slot.settleGeneration == generation, slot.owner === l, slot.heldSize != nil, let spec = slot.spec else { return }
             slot.heldSize = nil
             CATransaction.begin()

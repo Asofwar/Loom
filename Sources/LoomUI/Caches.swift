@@ -34,7 +34,7 @@ public enum LoomCaches {
     }
 
     private static let relief = LoomAllocatorRelief(
-        schedule: { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) },
+        schedule: { LoomMainProbe.asyncAfter(deadline: .now() + $0, execute: $1) },
         release: { DispatchQueue.global(qos: .utility).async { _ = malloc_zone_pressure_relief(nil, 0) } }
     )
 

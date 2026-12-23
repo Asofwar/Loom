@@ -1,3 +1,4 @@
+import LoomCore
 import Foundation
 
 extension LoomTextKitEditor {
@@ -81,7 +82,7 @@ extension LoomTextKitEditor {
         needsFullRedraw = true
         guard !externalRefreshPending else { return }
         externalRefreshPending = true
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             self.externalRefreshPending = false
             self.discardReplacedComposition()

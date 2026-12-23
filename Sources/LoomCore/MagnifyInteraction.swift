@@ -10,7 +10,7 @@ package final class LoomMagnifyInteraction {
     private var pendingSmart: DispatchWorkItem?
 
     package init(contentSize: CGSize, schedule: @escaping (Double, DispatchWorkItem) -> Void = {
-        DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1)
+        LoomMainProbe.asyncAfter(deadline: .now() + $0, execute: $1)
     }) {
         model = LoomMagnifyModel(contentSize: contentSize)
         self.schedule = schedule

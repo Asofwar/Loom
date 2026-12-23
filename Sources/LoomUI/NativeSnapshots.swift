@@ -73,7 +73,7 @@ extension LoomView {
     func scheduleNativeSnapshot(_ state: LoomNativeSnapshotState, control: LoomNativeControl, media e: Element) {
         guard !state.scheduled else { return }
         state.scheduled = true
-        DispatchQueue.main.async { [weak self, weak state, weak e] in
+        LoomMainProbe.async { [weak self, weak state, weak e] in
             guard let self, let state else { return }
             state.scheduled = false
             guard let e, let consumer = state.control as? LoomNativeSnapshotControl,

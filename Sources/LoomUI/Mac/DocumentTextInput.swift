@@ -301,7 +301,7 @@ extension LoomView {
             hasFocusedFieldSlot: runtime.document.slot(named: LoomView.focusedFieldSlot) != nil
         ), let window else { return }
         focusedFieldObservation = window.observe(\.firstResponder, options: []) { [weak self] _, _ in
-            if Thread.isMainThread { self?.publishFocusedField() } else { DispatchQueue.main.async { self?.publishFocusedField() } }
+            if Thread.isMainThread { self?.publishFocusedField() } else { LoomMainProbe.async { self?.publishFocusedField() } }
         }
         publishFocusedField()
     }

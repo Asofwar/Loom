@@ -310,7 +310,7 @@ public final class LoomMediaDustLayer: LoomEmitterLayer {
     }
 
     public static var scheduleRevealFreeze: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private func updatePlayback() {

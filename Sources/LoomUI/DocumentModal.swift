@@ -215,7 +215,7 @@ public final class LoomDocumentModal: NSObject {
         releaseSource()
         switch backgroundAction {
         case let .delayed(duration):
-            DispatchQueue.main.asyncAfter(deadline: .now() + Double(duration)) { [weak self, weak background] in
+            LoomMainProbe.asyncAfter(deadline: .now() + Double(duration)) { [weak self, weak background] in
                 background?.view.removeFromSuperview()
                 self?.detach()
             }

@@ -544,7 +544,7 @@ final class FireTimerPainter {
         FireTimerPainter.enqueue(Request(painter: self, plan: plan, elapsed: elapsed, generation: current))
         if let d = plan.schedule.delay(at: elapsed) { arm(after: d) }
         if FireTimerTiming.holdEnds(from: plan.schedule.remaining, to: plan.schedule.left(at: elapsed), timeout: plan.schedule.timeout), let onMove {
-            DispatchQueue.main.async(execute: onMove)
+            LoomMainProbe.async(execute: onMove)
         }
     }
 

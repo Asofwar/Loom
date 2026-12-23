@@ -83,7 +83,7 @@ final class LoomImageLoads {
     var active: Int { jobs.count }
 
     init(stores: Stores, queue: OperationQueue, deliveries: LoomImageDeliveries,
-         schedule: @escaping (@escaping () -> Void) -> Void = { action in DispatchQueue.main.async { action() } }) {
+         schedule: @escaping (@escaping () -> Void) -> Void = { action in LoomMainProbe.async { action() } }) {
         self.stores = stores
         self.queue = queue
         self.deliveries = deliveries

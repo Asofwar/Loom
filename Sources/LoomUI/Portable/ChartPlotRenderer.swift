@@ -55,7 +55,7 @@ final class ChartPlotRenderer<Builder: ChartPathBuilder> {
         let geometry = geometry
         queue.async { [weak self] in
             let paths = geometry.makePaths(job.request.drawing)
-            DispatchQueue.main.async { [weak self] in self?.finish(job, paths) }
+            LoomMainProbe.async { [weak self] in self?.finish(job, paths) }
         }
     }
 

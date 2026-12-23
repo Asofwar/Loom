@@ -1,3 +1,4 @@
+import LoomCore
 import Foundation
 import LoomCoreAnimationCA
 
@@ -69,7 +70,7 @@ extension LoomView {
         let finish: ([CGImage?]) -> Void = { [weak self] thumbnails in self?.finishImageRelease(generation: generation, thumbnails: thumbnails) }
         LoomImageThumbnails.queue.async {
             let thumbnails = LoomImageThumbnails.makeBatch(images)
-            DispatchQueue.main.async { finish(thumbnails) }
+            LoomMainProbe.async { finish(thumbnails) }
         }
     }
 

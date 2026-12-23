@@ -363,7 +363,7 @@ final class FlatRasterizer {
             let images = LoomParallel.map(jobs.count) { i in
                 return Flattener.draw(jobs[i].2, size: jobs[i].3, scale: jobs[i].4, space: jobs[i].5)
             }
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 LoomFrameCommit.deliver(refreshingShaders: true) {
                     for (job, image) in zip(jobs, images) where job.0.generation == job.1 {
                         LoomRetiredContents.retire(job.0.contents)

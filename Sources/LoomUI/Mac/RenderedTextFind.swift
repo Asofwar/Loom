@@ -162,7 +162,7 @@ extension LoomView {
         guard let state = renderedTextState else { return }
         state.invalidate()
         guard state.registry.startNotifying(onRenderedTextInvalidated != nil) else { return }
-        DispatchQueue.main.async { [weak self, weak state] in
+        LoomMainProbe.async { [weak self, weak state] in
             guard let self, let state, self.renderedTextState === state else { return }
             state.registry.notified()
             self.onRenderedTextInvalidated?()

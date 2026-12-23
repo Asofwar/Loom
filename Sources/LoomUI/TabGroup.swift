@@ -637,7 +637,7 @@ final class LoomTabGroupPlugin: LoomViewPlugin {
         if let pickupPlate { fade(pickupPlate, to: 0, transition: transition) }
         let cleanup = DispatchWorkItem { [weak self] in self?.clearPickup() }
         pickupCleanup = cleanup
-        DispatchQueue.main.asyncAfter(deadline: .now() + transition.duration, execute: cleanup)
+        LoomMainProbe.asyncAfter(deadline: .now() + transition.duration, execute: cleanup)
     }
 
     private func clearPickup() {

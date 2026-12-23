@@ -1205,7 +1205,7 @@ final class Renderer {
         guard !clips.isEmpty else { return }
         for l in clips { l.masksToBounds = true }
         let held = clips.map { GhostClip(layer: $0) }
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration) {
+        LoomMainProbe.asyncAfter(deadline: .now() + duration) {
             for clip in held { clip.layer?.masksToBounds = false }
         }
     }
@@ -1399,7 +1399,7 @@ final class Renderer {
     var pendingBlendingGlass: [(layer: LoomLayer, slot: LoomHostedGlassSlot, spec: LoomGlassSpec)] = []
     var glassPlacementClock: () -> CFTimeInterval = CACurrentMediaTime
     var scheduleGlassPlacement: (CFTimeInterval, DispatchWorkItem) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     func moveCoveredList(_ scroll: Element, padding: CGFloat, margin: CGFloat, keep lazyKeep: CGFloat,

@@ -151,7 +151,7 @@ enum LoomFlightStandIns {
         for poster in pass.dropped { poster.removeFromSuperlayer() }
         for poster in pass.fading { fade(poster) }
         guard pass.schedulesNext else { return }
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomPresentationHostPlan.standInPollInterval) {
+        LoomMainProbe.asyncAfter(deadline: .now() + LoomPresentationHostPlan.standInPollInterval) {
             queue.pollFired()
             check()
         }
@@ -278,7 +278,7 @@ public final class LoomPreviewWindow {
             view.onUpdate = { [weak view] _ in
                 guard let view = view, let limit = view.runtime.exceeded else { return }
                 view.onUpdate = nil
-                DispatchQueue.main.async { [weak view] in
+                LoomMainProbe.async { [weak view] in
                     guard let window = view?.window else { return }
                     let label = NSTextField(wrappingLabelWithString: "\(fileName)\n\n\(limit)")
                     label.frame = view?.frame ?? .zero

@@ -64,7 +64,7 @@ public enum LoomKeyframeMirroring {
             }
         }
         if let end {
-            DispatchQueue.main.async { end.animationDidStop(CAAnimation(), finished: true) }
+            LoomMainProbe.async { end.animationDidStop(CAAnimation(), finished: true) }
         }
     }
 

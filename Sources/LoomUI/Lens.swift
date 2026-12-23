@@ -398,7 +398,7 @@ final class LoomLensLayers {
                 self.removeSurface()
             }
             self.cleanup = cleanup
-            DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: cleanup)
+            LoomMainProbe.asyncAfter(deadline: .now() + duration, execute: cleanup)
         }
     }
 

@@ -47,7 +47,7 @@ public enum LoomImageNames {
     public static func invalidate(_ names: Set<String>) {
         guard !names.isEmpty else { return }
         guard Thread.isMainThread else {
-            DispatchQueue.main.async { invalidate(names) }
+            LoomMainProbe.async { invalidate(names) }
             return
         }
         ImageLayer.forget(names)

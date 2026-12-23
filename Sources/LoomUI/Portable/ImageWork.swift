@@ -1,3 +1,4 @@
+import LoomCore
 import Foundation
 
 final class LoomImageDeliveries {
@@ -16,7 +17,7 @@ final class LoomImageDeliveries {
     private var scheduled = false
     private var order = 0
 
-    init(schedule: @escaping (@escaping () -> Void) -> Void = { action in DispatchQueue.main.async { action() } },
+    init(schedule: @escaping (@escaping () -> Void) -> Void = { action in LoomMainProbe.async { action() } },
          commit: @escaping (@escaping () -> Void) -> Void) {
         self.schedule = schedule
         self.commit = commit
@@ -68,7 +69,7 @@ final class LoomActionBatch {
     private let commit: (@escaping () -> Void) -> Void
     private var actions: [() -> Void] = []
 
-    init(schedule: @escaping (@escaping () -> Void) -> Void = { action in DispatchQueue.main.async { action() } },
+    init(schedule: @escaping (@escaping () -> Void) -> Void = { action in LoomMainProbe.async { action() } },
          commit: @escaping (@escaping () -> Void) -> Void) {
         self.schedule = schedule
         self.commit = commit

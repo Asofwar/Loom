@@ -572,7 +572,7 @@ public final class LoomModalView: LoomPresentationSlot, ModalDismissing {
         if settled || anchor.frame(in: self, size: ModalContainerLayout.containerSize(contentSize, bordered: container.border != nil)) != nil {
             resize(contentSize, animated: false)
         } else {
-            DispatchQueue.main.async { [weak self] in self?.refreshAnchor() }
+            LoomMainProbe.async { [weak self] in self?.refreshAnchor() }
         }
     }
 
@@ -673,7 +673,7 @@ public final class LoomModalView: LoomPresentationSlot, ModalDismissing {
         case .now:
             finish()
         case let .later(delay):
-            DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: finish)
+            LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: finish)
         case let .fade(flight):
             if let below { LoomModalView.play(ModalExit.fade, on: below.layer, removeOnCompletion: false) }
             LoomModalView.play(ModalExit.fade, on: root.layer, removeOnCompletion: false, completion: { _ in finish() })

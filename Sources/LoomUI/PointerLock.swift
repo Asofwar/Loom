@@ -37,7 +37,7 @@ final class LoomPointerLock {
     deinit {
         guard captured else { return }
         if Thread.isMainThread { return end() }
-        DispatchQueue.main.async { [monitors, stopFrames, capture] in Self.release(monitors, stopFrames, capture) }
+        LoomMainProbe.async { [monitors, stopFrames, capture] in Self.release(monitors, stopFrames, capture) }
     }
 }
 

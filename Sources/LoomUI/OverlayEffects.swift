@@ -53,14 +53,14 @@ extension LoomView {
             return
         }
         #endif
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     private func runOverlayEffect(_ name: String, _ plan: OverlayEffectPlan, then: @escaping () -> Void) -> Bool {
         guard let host = layer, let overlay = overlayLayer, overlay.count < OverlayEffectPlan.limit(for: trust), let effect = overlayEffects?(name, plan.frame.size) else { return false }
         let key = overlay.add(effect, plan, in: host.bounds, finish: then)
         effect.play { [weak overlay] in
-            if plan.flight == nil { DispatchQueue.main.async { overlay?.remove(key) } }
+            if plan.flight == nil { LoomMainProbe.async { overlay?.remove(key) } }
         }
         finishOverlay(after: plan.duration) { [weak overlay] in overlay?.remove(key) }
         return true

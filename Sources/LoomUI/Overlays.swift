@@ -221,7 +221,7 @@ extension LoomParabola {
             CATransaction.begin()
             completion?(completed)
             CATransaction.commit()
-            DispatchQueue.main.async { overlay?.removeFromSuperview() }
+            LoomMainProbe.async { overlay?.removeFromSuperview() }
         }
         return overlay
     }

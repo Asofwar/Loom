@@ -177,7 +177,7 @@ final class LoomRowPins: LoomViewPlugin {
     }
 
     private func settle(after delay: TimeInterval) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self, let view = self.view else { return }
             let left = self.movedAt + LoomRowPins.rest - LoomHostClock.now
             if left > 0.001 { return self.settle(after: left) }

@@ -69,7 +69,7 @@ final class LoomSelectionLens {
 
     private(set) var layers: LoomLensLayers?
     var now: () -> TimeInterval = { LoomHostClock.now }
-    var schedule: (TimeInterval, DispatchWorkItem) -> Void = { DispatchQueue.main.asyncAfter(deadline: .now() + $0, execute: $1) }
+    var schedule: (TimeInterval, DispatchWorkItem) -> Void = { LoomMainProbe.asyncAfter(deadline: .now() + $0, execute: $1) }
     private let stage: LoomSegmentsStage
     private var mode = LoomSelectionLensMode()
     private var sources: [SegmentsLayer.Label] = []
@@ -328,7 +328,7 @@ final class SegmentsLayer: LoomLayer {
             renderer.metalGlass.register(control: control, owner: self)
             LoomMetalGlass.track(renderer)
             control.redraw = { [weak renderer, weak control] in
-                DispatchQueue.main.async { renderer?.drawMetalControl(control) }
+                LoomMainProbe.async { renderer?.drawMetalControl(control) }
             }
             renderer.scheduleMetalGlass()
         }

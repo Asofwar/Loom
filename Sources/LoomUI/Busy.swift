@@ -13,7 +13,7 @@ extension LoomView {
     func syncBusyAnnouncement() {
         switch busyAnnouncement.update(busy: hasBusyElement, generation: runtime.busyGeneration) {
         case let .schedule(generation):
-            DispatchQueue.main.asyncAfter(deadline: .now() + LoomView.busyAnnouncementDelay) { [weak self] in
+            LoomMainProbe.asyncAfter(deadline: .now() + LoomView.busyAnnouncementDelay) { [weak self] in
                 guard let self, self.busyAnnouncement.beginSpeaking(generation) else { return }
                 self.announceBusy(LoomView.busyLoadingText)
             }

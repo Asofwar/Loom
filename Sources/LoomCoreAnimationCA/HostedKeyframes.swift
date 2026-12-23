@@ -86,7 +86,7 @@ public enum LoomHostedKeyframes {
         if let mask {
             layer.mask = mask
             guard let lifetime = plan.strokeMaskLifetime else { return true }
-            DispatchQueue.main.asyncAfter(deadline: .now() + lifetime) { [weak layer, weak mask] in
+            LoomMainProbe.asyncAfter(deadline: .now() + lifetime) { [weak layer, weak mask] in
                 guard let layer, let mask, layer.mask === mask else { return }
                 CATransaction.begin()
                 CATransaction.setDisableActions(true)
@@ -607,7 +607,7 @@ public final class LoomRowMotion {
     private var pending = LoomRowMotionPlan()
     private var keepMargin = LoomRowKeepMargin()
     public var scheduleRestore: (TimeInterval, @escaping () -> Void) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     public init(policy: Policy) {

@@ -694,7 +694,7 @@ final class TextRasterizer {
                                      width: CGFloat(pixels.width) / key.scale, height: CGFloat(height) / key.scale), image))
             }
             let result = tiles.reduce(0) { $0 + $1.image.height } == pixels.height ? tiles : []
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 LoomFrameCommit.deliver(refreshingShaders: true) { complete(result) }
             }
         }
@@ -928,7 +928,7 @@ final class TextRasterizer {
         let jobs = taken
         queue.async {
             let drawings = LoomParallel.map(jobs.count) { jobs[$0].draw() }
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 for (j, drawing) in zip(jobs, drawings) {
                     self.keep(drawing, j.plan.key, box: j.box)
                 }
@@ -4155,7 +4155,7 @@ final class ScrollLayer: LoomLayer {
 
     static var indicatorClock: () -> CFTimeInterval = CACurrentMediaTime
     static var scheduleIndicatorWork: (CFTimeInterval, @escaping () -> Void) -> Void = { delay, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: work)
     }
 
     private var indicatorHideAt: CFTimeInterval = 0

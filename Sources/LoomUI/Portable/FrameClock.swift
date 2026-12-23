@@ -85,7 +85,7 @@ final class LoomFrameClock {
         requests += 1
         let request = requests
         cancelRequest = add(maxFps: 0, fast: true) { [weak self] _ in self?.finishRequest() }
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomFrameClock.requestPatience) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + LoomFrameClock.requestPatience) { [weak self] in
             guard let self, self.cancelRequest != nil, self.requests == request else { return }
             self.finishRequest()
         }

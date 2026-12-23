@@ -58,7 +58,7 @@ public enum LoomFlights {
         if let source = launch.conceals?.appKitLayer { LoomLayerConceal.hide([source], key: concealKey) }
         changed()
         let expected = record.serial
-        DispatchQueue.main.asyncAfter(deadline: .now() + max(0.05, launch.timeout)) {
+        LoomMainProbe.asyncAfter(deadline: .now() + max(0.05, launch.timeout)) {
             guard let current = pending.first(where: { $0.serial == expected }) else { return }
             drop(current, animated: true)
         }
@@ -189,7 +189,7 @@ extension LoomView {
                 standIn(snapshot, inside: spot.element, of: arrival, until: arrival.since + spot.target.hold + launch.timeout)
             }
             let expected = ObjectIdentifier(landing)
-            DispatchQueue.main.asyncAfter(deadline: .now() + spot.target.hold) {
+            LoomMainProbe.asyncAfter(deadline: .now() + spot.target.hold) {
                 guard let current = LoomFlights.landings.first(where: { ObjectIdentifier($0) == expected }) else { return }
                 LoomFlights.land(current)
             }

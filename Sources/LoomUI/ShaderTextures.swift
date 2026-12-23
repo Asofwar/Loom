@@ -76,7 +76,7 @@ final class LoomShaderTextures {
         #endif
         if slots.contains(where: Self.awaitsFirstAtlas) { prepare(); return }
         scheduled = true
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             self.scheduled = false
             self.prepare()
@@ -227,7 +227,7 @@ final class LoomShaderTextures {
             if glyphLayout != nil || (spec.mipmapped && source == nil), slot.texture == nil { finish(build()); continue }
             Self.worker.async {
                 let result = autoreleasepool(invoking: build)
-                DispatchQueue.main.async { finish(result) }
+                LoomMainProbe.async { finish(result) }
             }
         }
         if moving, cancelFrames == nil {

@@ -779,7 +779,7 @@ final class LoomMetalGlassBatch {
         cb.addCompletedHandler { cb in
             let ok = cb.error == nil
             let seconds = cb.loomGPUSeconds / Double(max(1, done.count))
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 CATransaction.begin()
                 for completion in done { completion(ok, seconds) }
                 CATransaction.commit()
@@ -1085,7 +1085,7 @@ final class LoomMetalGlassPipelines {
     func submit(_ cb: MTLCommandBuffer, holding held: Int? = nil) -> Int {
         let serial = textures.submit()
         cb.addCompletedHandler { [weak self] _ in
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 self?.textures.complete(serial)
                 if let held { self?.textures.complete(held) }
             }
@@ -1102,7 +1102,7 @@ final class LoomMetalGlassPipelines {
     }
 
     private func scheduleRelease(after delay: Double) {
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + delay) { [weak self] in
             guard let self else { return }
             if let rest = self.release.waited(until: CACurrentMediaTime(), delay: LoomMetalGlassPipelines.idleRelease) {
                 self.scheduleRelease(after: rest)
@@ -1360,7 +1360,7 @@ final class LoomMetalGlassPipelines {
             cb.addCompletedHandler { done in
                 let ok = done.error == nil
                 let seconds = done.loomGPUSeconds
-                DispatchQueue.main.async { completion(ok, seconds) }
+                LoomMainProbe.async { completion(ok, seconds) }
             }
             submit(cb)
             return out
@@ -1740,7 +1740,7 @@ extension Renderer {
         tickMetalPress(m, layer: l)
         guard m.pressLink == nil, !LoomMetalGlass.stills else { return }
         m.pressLink = LoomScreenFrames.shared.link(maxFps: 0) { [weak self, weak m, weak l] _ in
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 guard let self, let m, let l, m.pressLink != nil else { return }
                 self.tickMetalPress(m, layer: l)
             }
@@ -1767,13 +1767,13 @@ extension Renderer {
         if LoomMetalGlass.stills {
             drawMetalGlass(still: true)
         } else {
-            DispatchQueue.main.async { [weak self] in self?.drawMetalGlass(still: false) }
+            LoomMainProbe.async { [weak self] in self?.drawMetalGlass(still: false) }
         }
     }
 
     func scheduleMetalGlass() {
         guard metalGlass.schedule() else { return }
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             self.metalGlass.startScheduled()
             self.drawMetalGlass(still: LoomMetalGlass.stills)
@@ -1795,7 +1795,7 @@ extension Renderer {
                 self.metalGlass.stopFrames = nil
                 return
             }
-            DispatchQueue.main.async { [weak self] in self?.watchTick() }
+            LoomMainProbe.async { [weak self] in self?.watchTick() }
         }
     }
 
@@ -1984,7 +1984,7 @@ extension LoomMetalGlassPipelines {
             cb.addCompletedHandler { done in
                 let ok = done.error == nil
                 let seconds = done.loomGPUSeconds
-                DispatchQueue.main.async { completion(ok, seconds) }
+                LoomMainProbe.async { completion(ok, seconds) }
             }
             submit(cb)
             return out

@@ -354,7 +354,7 @@ final class TextMorph {
             if !LoomFrameCommit.inNextFrame(end) { end() }
         }
         container.add(clock, forKey: "morph.clock")
-        DispatchQueue.main.asyncAfter(deadline: .now() + total + 0.25) { [weak self] in
+        LoomMainProbe.asyncAfter(deadline: .now() + total + 0.25) { [weak self] in
             self?.end()
         }
     }

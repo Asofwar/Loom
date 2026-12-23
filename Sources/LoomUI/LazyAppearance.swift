@@ -10,7 +10,7 @@ extension LoomView {
 
     func scheduleLazyAppearances() {
         guard let work = LoomLazyAppearanceScheduling.PendingFlush(activeLazyAppearances) else { return }
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             work.run { self?.flushLazyAppearances() }
         }
     }

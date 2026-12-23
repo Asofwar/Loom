@@ -482,7 +482,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
     var dropShield: LoomDropShieldView?
     var scheduleScrollCompletion: (Double, @escaping () -> Void) -> Void = { duration, work in
-        DispatchQueue.main.asyncAfter(deadline: .now() + duration, execute: work)
+        LoomMainProbe.asyncAfter(deadline: .now() + duration, execute: work)
     }
 
     private func chartLegend(of e: Element, at windowPoint: CGPoint) -> ChartLegendPress.Place? {
@@ -602,7 +602,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         case .waitForAppearance:
             Self.afterAppearanceChange { [weak self] in self?.applyPendingTheme() }
         case .waitForTurn:
-            DispatchQueue.main.async { [weak self] in
+            LoomMainProbe.async { [weak self] in
                 guard let self else { return }
                 self.themeSchedule.beginTurn()
                 self.applyPendingTheme()
@@ -1445,21 +1445,21 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if let windowInputMonitor { NSEvent.removeMonitor(windowInputMonitor) }
         if keepsTimers {
             let kept = runtime
-            if Thread.isMainThread { kept.cancelScheduledActions() } else { DispatchQueue.main.async { kept.cancelScheduledActions() } }
+            if Thread.isMainThread { kept.cancelScheduledActions() } else { LoomMainProbe.async { kept.cancelScheduledActions() } }
         }
         if renderLayerHost != nil {
             let content = content
             if Thread.isMainThread {
                 content.removeFromSuperlayer()
             } else {
-                DispatchQueue.main.async { content.removeFromSuperlayer() }
+                LoomMainProbe.async { content.removeFromSuperlayer() }
             }
         }
         imageReleaseTimer?.invalidate()
         visibleRects.removeObservers()
-        DispatchQueue.main.async { TextRasterizer.shared.removeOrphans() }
+        LoomMainProbe.async { TextRasterizer.shared.removeOrphans() }
         if let placed = pendingReveal?.takePlacementCompletion() {
-            if Thread.isMainThread { placed() } else { DispatchQueue.main.async(execute: placed) }
+            if Thread.isMainThread { placed() } else { LoomMainProbe.async(execute: placed) }
         }
         guard textSystem.requiresMainThreadHostText else { return }
         let runtime = runtime
@@ -1473,7 +1473,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         if Thread.isMainThread {
             teardown()
         } else {
-            DispatchQueue.main.async(execute: teardown)
+            LoomMainProbe.async(execute: teardown)
         }
     }
 
@@ -1794,7 +1794,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     }
 
     private func scheduleFlush() {
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self, self.scheduled else { return }
             self.update(force: false, offMainShaping: self.shapesOffMain)
         }
@@ -1871,7 +1871,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
                 guard let image = TextRasterizer.raster(plan, box: box, color: g.color, scale: g.scale) else { continue }
                 images.append((plan.key, image, box))
             }
-            DispatchQueue.main.async {
+            LoomMainProbe.async {
                 for i in images { TextRasterizer.shared.store(i.key, i.image, box: i.box) }
                 guard let self else { return }
                 self.shapingInFlight = false
@@ -2754,7 +2754,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         }
         if retiredControls.isEmpty {
             if !LoomFrameCommit.deferWork({ [weak self] in self?.releaseRetiredControls() }) {
-                DispatchQueue.main.async { [weak self] in self?.releaseRetiredControls() }
+                LoomMainProbe.async { [weak self] in self?.releaseRetiredControls() }
             }
         }
         retiredControls.append(control)
@@ -3658,7 +3658,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
 
     public static var longPressDelay: Double = 0.35
     static var scheduleLongPressWork: (TimeInterval, DispatchWorkItem) -> Void = { delay, item in
-        DispatchQueue.main.asyncAfter(deadline: .now() + delay, execute: item)
+        LoomMainProbe.asyncAfter(deadline: .now() + delay, execute: item)
     }
 
     func cancelPressForReorder() {
@@ -4904,7 +4904,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
         let pass: () -> Void = { [weak self] in self?.prefetchPass() }
         let requestsFrame = prefetchSettled
         if LoomFrameCommit.deferWork(requestsFrame: requestsFrame, pass) { return }
-        RunLoop.main.perform(inModes: [.common]) {
+        LoomMainProbe.perform(inModes: [.common]) {
             if LoomFrameCommit.deferWork(requestsFrame: requestsFrame, pass) { return }
             pass()
         }
@@ -6246,7 +6246,7 @@ public final class LoomView: NSView, LoomRuntimeDelegate, NSTextFieldDelegate, L
     private func cancelActionsUnlessReattached() {
         guard !keepsTimers else { return }
         let left = runtime
-        DispatchQueue.main.async { [weak self, weak left] in
+        LoomMainProbe.async { [weak self, weak left] in
             if self?.window == nil, self?.keepsTimers != true { left?.cancelScheduledActions() }
         }
     }

@@ -16,13 +16,13 @@ extension LoomView {
         tooltipSyncDue = ProcessInfo.processInfo.systemUptime + LoomTooltipSyncPlan.debounceInterval
         guard !tooltipSyncScheduled else { return }
         tooltipSyncScheduled = true
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomTooltipSyncPlan.debounceInterval) { [weak self] in self?.fireDeferredTooltipSync() }
+        LoomMainProbe.asyncAfter(deadline: .now() + LoomTooltipSyncPlan.debounceInterval) { [weak self] in self?.fireDeferredTooltipSync() }
     }
 
     private func fireDeferredTooltipSync() {
         let wait = tooltipSyncDue - ProcessInfo.processInfo.systemUptime
         if LoomTooltipSyncPlan.shouldReschedule(wait: wait) {
-            DispatchQueue.main.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fireDeferredTooltipSync() }
+            LoomMainProbe.asyncAfter(deadline: .now() + wait) { [weak self] in self?.fireDeferredTooltipSync() }
             return
         }
         tooltipSyncScheduled = false

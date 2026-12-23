@@ -314,7 +314,7 @@ extension LoomView {
         renderer.updateInlinePlayback(visible: playbackWindow ? attachedViewport : nil, attachedViewport: attachedViewport)
         if renderer.heldHostedStarts, !hostedStartRetryScheduled {
             hostedStartRetryScheduled = true
-            DispatchQueue.main.asyncAfter(deadline: .now() + LoomView.hostedStartDwell + 0.02) { [weak self] in
+            LoomMainProbe.asyncAfter(deadline: .now() + LoomView.hostedStartDwell + 0.02) { [weak self] in
                 guard let self else { return }
                 self.hostedStartRetryScheduled = false
                 self.refreshInlinePlayback()
@@ -411,7 +411,7 @@ extension LoomView {
         inlinePlaybackScheduledRuns = inlinePlaybackRuns
         guard !inlinePlaybackScheduled else { return }
         inlinePlaybackScheduled = true
-        DispatchQueue.main.async { [weak self] in
+        LoomMainProbe.async { [weak self] in
             guard let self else { return }
             self.inlinePlaybackScheduled = false
             guard self.inlinePlaybackRuns == self.inlinePlaybackScheduledRuns else { return }

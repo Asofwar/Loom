@@ -471,7 +471,7 @@ public final class LoomMenuPresenter {
             closeAll()
             return swallow ? nil : routedEvent
         case .closeAllAsync:
-            DispatchQueue.main.async { [weak self] in self?.closeAll() }
+            LoomMainProbe.async { [weak self] in self?.closeAll() }
             return routedEvent
         case let .closeUnanimated(swallow):
             close(animated: false)
@@ -534,7 +534,7 @@ public final class LoomMenuPresenter {
         guard let level = active, let row = LoomMenuNavigation.keyEquivalent(level.entries, key: key) else { return }
         let revision = entriesRevision
         select(level, row)
-        DispatchQueue.main.asyncAfter(deadline: .now() + 0.02) { [weak self, weak level] in
+        LoomMainProbe.asyncAfter(deadline: .now() + 0.02) { [weak self, weak level] in
             guard let self, let level, self.active === level, self.entriesRevision == revision else { return }
             self.activate(level, row: row, byMouse: false)
         }
@@ -643,7 +643,7 @@ public final class LoomMenuPresenter {
 
     private func scheduleCancel(_ child: Level) {
         let revision = keyboardRevision
-        DispatchQueue.main.asyncAfter(deadline: .now() + LoomMenuPresenter.submenuCancelDelay) { [weak self, weak child] in
+        LoomMainProbe.asyncAfter(deadline: .now() + LoomMenuPresenter.submenuCancelDelay) { [weak self, weak child] in
             guard let self, self.keyboardRevision == revision, let child, let at = self.levels.firstIndex(where: { $0 === child }), at > 0 else { return }
             let mouse = LoomMenuScreen.pointer
             if child.contains(mouse) { return }
@@ -758,7 +758,7 @@ public final class LoomMenuPresenter {
         topPanelShown = false
         onClose?()
         if let owner = morphOwner {
-            DispatchQueue.main.async { [weak owner] in
+            LoomMainProbe.async { [weak owner] in
                 if let owner { LoomModalMorphContext.clearOwner(owner) }
             }
         }

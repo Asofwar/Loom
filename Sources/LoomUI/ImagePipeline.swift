@@ -344,7 +344,7 @@ public struct TransformImageResult {
 }
 
 public extension LoomImagePipeline {
-    static var deliverOnMain: (@escaping () -> Void) -> Void = { DispatchQueue.main.async(execute: $0) }
+    static var deliverOnMain: (@escaping () -> Void) -> Void = { LoomMainProbe.async(execute: $0) }
     static var redrawScope: (() -> Void) -> Void = { $0() }
 }
 

@@ -23,7 +23,7 @@ import LoomCore
         if Thread.isMainThread {
             link.invalidate()
         } else {
-            DispatchQueue.main.async(execute: DispatchWorkItem { link.invalidate() })
+            LoomMainProbe.async(execute: DispatchWorkItem { link.invalidate() })
         }
     }
 
