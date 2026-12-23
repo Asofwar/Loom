@@ -1,4 +1,3 @@
-import AppKit
 import LoomCore
 import LoomCoreAnimationCA
 import LoomGeometry
@@ -7,7 +6,7 @@ final class LoomCardFlip {
     static let duration: Double = LoomCardFlipCurve.duration
     static let minimumScale: CGFloat = CGFloat(LoomCardFlipCurve.minimumScale)
     static let maximumShade: CGFloat = CGFloat(LoomCardFlipCurve.maximumShade)
-    static let shadeColor = NSColor(red: 0, green: 0x3a / 255.0, blue: 0x80 / 255.0, alpha: 1).cgColor
+    static let shadeColor = CGColor.loomSRGB(red: 0, green: 0x3a / 255.0, blue: 0x80 / 255.0, alpha: 1)
     private static var key = 0
 
     static func continuousCorners(_ layer: CALayer) -> Bool {
@@ -202,21 +201,14 @@ final class TextRoll {
     init?(box: TextBox, color: CGColor, turns: Int, scale: CGFloat, space: CGColorSpace) {
         guard box.lines.count == 1, let line = box.lines.first, let origin = box.origins.first, !box.truncated else { return nil }
         let string = box.string
-        var digits: [(index: Int, value: Int)] = []
-        for i in 0..<string.length {
-            let c = Int(string.character(at: i))
-            if c >= 48, c <= 57 { digits.append((i, c - 48)) }
-        }
-        guard !digits.isEmpty, digits.count <= TextRoll.maxDigits else { return nil }
+        guard let digits = TextRollModel.digits(in: string) else { return nil }
         self.string = string
         self.size = box.size
         self.color = color
         self.scale = scale
 
         let source = LoomCoreTextBackend.DigitSource(box: box, line: line, color: color)
-        var ascent: CGFloat = 0
-        CTLineGetTypographicBounds(line, &ascent, nil, nil)
-        let window = CGRect(x: 0, y: -3, width: box.size.width, height: box.size.height + 6)
+        let window = TextRollModel.window(for: box.size)
         let baseline = origin.y - window.minY
         let pen = origin.x
         let smooth = box.key.smooth
@@ -229,69 +221,44 @@ final class TextRoll {
             let layer = CALayer()
             layer.frame = window
             layer.contentsScale = scale
-            layer.contents = TextRoll.render(source.excluding(digits.map(\.index)), at: CGPoint(x: pen, y: baseline), size: window.size, scale: scale, space: space, smooth: smooth)
+            layer.contents = source.excluding(digits.map(\.index)).image(at: CGPoint(x: pen, y: baseline), size: window.size, scale: scale, space: space, smooth: smooth)
             container.addSublayer(layer)
         }
         var images: [String: CGImage] = [:]
         for (d, steps) in zip(digits, stepCounts) {
             let span = line.visualSpans(NSRange(location: d.index, length: 1))[0]
-            let finalAdvance = span.upperBound - span.lowerBound
-            let (font, cacheIndex, variants) = source.variants(at: d.index, through: min(steps, 9))
-            let advances = variants.map { CGFloat(CTLineGetTypographicBounds($0, nil, nil, nil)) }
-            let widest = max(finalAdvance, advances.max() ?? 0)
-            let glyphMinX = pen + span.lowerBound
-            let center = glyphMinX + finalAdvance / 2
-            let minX = floor(center - widest / 2) - 2
-            let maxX = ceil(center + widest / 2) + 2
-            let frame = CGRect(x: minX, y: window.minY, width: maxX - minX, height: window.height)
-            let mid = baseline - (font.map { CTFontGetCapHeight($0) } ?? ascent / 2) / 2
-            let height = font.map { CTFontGetAscent($0) + CTFontGetDescent($0) } ?? window.height
+            let (capHeight, lineHeight, cacheIndex, glyphs) = source.variants(at: d.index, through: min(steps, 9))
+            let column = TextRollModel.Column(span: span, pen: pen, baseline: baseline, window: window, advances: glyphs.map(\.advance),
+                                              ascent: source.ascent, capHeight: capHeight, lineHeight: lineHeight)
+            let frame = column.frame
             var cells: [CALayer] = []
             cells.reserveCapacity(steps + 1)
             for step in 0...steps {
-                let value = step % 10
-                let x = glyphMinX - minX + (finalAdvance - advances[value]) / 2
+                let value = column.value(at: step), x = column.glyphX(at: step)
                 let key = "\(value)|\(cacheIndex)|\(x)|\(frame.width)"
                 let image: CGImage?
                 if let cached = images[key] {
                     image = cached
                 } else {
-                    image = TextRoll.render(variants[value], at: CGPoint(x: x, y: baseline), size: frame.size, scale: scale, space: space, smooth: smooth)
+                    image = glyphs[value].image(at: CGPoint(x: x, y: baseline), size: frame.size, scale: scale, space: space, smooth: smooth)
                     images[key] = image
                 }
                 let cell = CALayer()
                 cell.contentsScale = scale
-                cell.anchorPoint = CGPoint(x: (center - minX) / frame.width, y: mid / frame.height)
+                cell.anchorPoint = column.anchor
                 cell.frame = frame
                 cell.contents = image
                 cell.opacity = step == 0 ? 1 : 0
                 container.addSublayer(cell)
                 cells.append(cell)
             }
-            if steps > 0 { columns.append(Column(cells: cells, steps: steps, height: height)) }
+            if steps > 0 { columns.append(Column(cells: cells, steps: steps, height: column.height)) }
         }
         CATransaction.commit()
     }
 
     func isDrawn(in color: CGColor, scale: CGFloat) -> Bool {
         CFEqual(self.color, color) && self.scale == scale
-    }
-
-    static func render(_ line: CTLine, at position: CGPoint, size: CGSize, scale: CGFloat, space: CGColorSpace, smooth: Bool) -> CGImage? {
-        let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
-        guard pw > 0, ph > 0, pw <= LoomRuntimeLimits.bitmapSide, ph <= LoomRuntimeLimits.bitmapSide, let bitmap = LoomBitmap(width: pw, height: ph, space: space) else { return nil }
-        let ctx = bitmap.context
-        ctx.scaleBy(x: scale, y: scale)
-        ctx.setAllowsAntialiasing(true)
-        ctx.setShouldAntialias(true)
-        ctx.setAllowsFontSubpixelPositioning(true)
-        ctx.setShouldSubpixelPositionFonts(true)
-        ctx.setAllowsFontSmoothing(smooth)
-        ctx.setShouldSmoothFonts(smooth)
-        ctx.textMatrix = .identity
-        ctx.textPosition = CGPoint(x: position.x, y: size.height - position.y)
-        CTLineDraw(line, ctx)
-        return bitmap.makeImage()
     }
 
     @inline(__always)
@@ -466,32 +433,32 @@ public enum LoomLayerConceal {
 }
 
 extension LoomView {
-    public static let viewportSlidePrefix = "loom.viewportSlide."
+    public static let viewportSlidePrefix = LoomViewportSlides.prefix
 
     public func slideViewport(by offset: CGFloat, duration: Double, timing: CAMediaTimingFunction) {
         guard offset != 0, let layer else { return }
         let start = CACurrentMediaTime()
         let animation = LoomRowMotion.slide(from: CGPoint(x: 0, y: offset), duration: duration, timing: timing)
         animation.beginTime = layer.convertTime(start, from: nil)
-        layer.add(animation, forKey: Self.viewportSlidePrefix + String(start))
+        layer.add(animation, forKey: LoomViewportSlides.key(start: start))
         for follower in viewportFollowers.allObjects {
             copyViewportSlides(to: follower)
         }
     }
 
-    public func followViewportSlides(_ follower: NSView) {
+    public func followViewportSlides(_ follower: LoomHost) {
         viewportFollowers.add(follower)
         copyViewportSlides(to: follower)
     }
 
-    public func stopFollowingViewportSlides(_ follower: NSView) {
+    public func stopFollowingViewportSlides(_ follower: LoomHost) {
         viewportFollowers.remove(follower)
     }
 
-    private func copyViewportSlides(to follower: NSView) {
-        guard let source = layer, let destination = follower.layer else { return }
-        for key in source.animationKeys() ?? [] where key.hasPrefix(Self.viewportSlidePrefix) {
-            guard destination.animation(forKey: key) == nil, let animation = source.animation(forKey: key)?.copy() as? CAAnimation else { continue }
+    private func copyViewportSlides(to follower: AnyObject) {
+        guard let source = layer, let destination = (follower as? LoomHost)?.appKitView?.layer else { return }
+        for key in LoomViewportSlides.missing(from: source.animationKeys() ?? [], isRunning: { destination.animation(forKey: $0) != nil }) {
+            guard let animation = source.animation(forKey: key)?.copy() as? CAAnimation else { continue }
             animation.beginTime = destination.convertTime(animation.beginTime, from: source)
             destination.add(animation, forKey: key)
         }
@@ -539,24 +506,6 @@ extension Renderer {
         a.isRemovedOnCompletion = false
         l.add(a, forKey: LoomBlur.animationKey)
     }
-}
-
-public protocol LoomHostedLayer: AnyObject {
-    var layer: CALayer { get }
-    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme)
-    func hosted(in view: NSView?)
-    var playsMedia: Bool { get }
-    var playbackVisibleAncestorID: String? { get }
-    var playsInBackgroundWindow: Bool { get }
-    func setPlayable(_ playable: Bool)
-}
-
-public extension LoomHostedLayer {
-    func hosted(in view: NSView?) {}
-    var playsMedia: Bool { false }
-    var playbackVisibleAncestorID: String? { nil }
-    var playsInBackgroundWindow: Bool { false }
-    func setPlayable(_ playable: Bool) {}
 }
 
 public enum LoomLayerProperty: String {
@@ -619,7 +568,7 @@ extension Renderer {
 
     func playbackPresentation(for layer: LoomLayer) -> CALayer? {
         guard !presentations.isEmpty, let element = layer.owner, let host = presentationHost(for: element),
-              let window = (hostView as? NSView)?.window, host.window === window else { return nil }
+              let window = hostView?.window, host.window === window else { return nil }
         return host.layer
     }
 

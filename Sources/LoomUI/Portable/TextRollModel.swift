@@ -1,5 +1,6 @@
 import Foundation
 import LoomCore
+import LoomGeometry
 
 public struct TextRollSpec: Equatable, Sendable {
     public var pending = false
@@ -36,6 +37,56 @@ public enum TextRollModel {
     public static let offsetFactor: Double = 0.6
     public static let minScale: Double = 0.3
     public static let maxDigits = 32
+
+    struct Digit: Equatable {
+        let index: Int
+        let value: Int
+    }
+
+    static func digits(in string: NSString) -> [Digit]? {
+        var digits: [Digit] = []
+        for index in 0..<string.length {
+            let unit = Int(string.character(at: index))
+            guard unit >= 48, unit <= 57 else { continue }
+            guard digits.count < maxDigits else { return nil }
+            digits.append(Digit(index: index, value: unit - 48))
+        }
+        return digits.isEmpty ? nil : digits
+    }
+
+    static func window(for size: CGSize) -> CGRect {
+        CGRect(x: 0, y: -3, width: size.width, height: size.height + 6)
+    }
+
+    struct Column: Equatable {
+        let frame: CGRect
+        let anchor: CGPoint
+        let height: CGFloat
+        private let glyphX: CGFloat
+        private let finalAdvance: CGFloat
+        private let advances: [CGFloat]
+
+        init(span: ClosedRange<CGFloat>, pen: CGFloat, baseline: CGFloat, window: CGRect, advances: [CGFloat], ascent: CGFloat, capHeight: CGFloat?, lineHeight: CGFloat?) {
+            finalAdvance = span.upperBound - span.lowerBound
+            let widest = max(finalAdvance, advances.max() ?? 0)
+            let glyphMinX = pen + span.lowerBound
+            let center = glyphMinX + finalAdvance / 2
+            let minX = (center - widest / 2).rounded(.down) - 2
+            let maxX = (center + widest / 2).rounded(.up) + 2
+            frame = CGRect(x: minX, y: window.minY, width: maxX - minX, height: window.height)
+            let middle = baseline - (capHeight ?? ascent / 2) / 2
+            anchor = CGPoint(x: (center - minX) / frame.width, y: middle / frame.height)
+            height = lineHeight ?? window.height
+            glyphX = glyphMinX - minX
+            self.advances = advances
+        }
+
+        func value(at step: Int) -> Int { step % 10 }
+
+        func glyphX(at step: Int) -> CGFloat {
+            glyphX + (finalAdvance - advances[value(at: step)]) / 2
+        }
+    }
 
     @inline(__always)
     public static func morph(_ distance: Double, height: Double) -> MorphSample {

@@ -79,5 +79,9 @@ extension LoomDocumentModal {
         func reaches(passivePreview: Bool) -> Bool {
             self == .escape || !passivePreview
         }
+
+        func reaches<Modal: AnyObject>(_ modal: Modal, isClosing: Bool, in stack: [Modal], isPresented: (Modal) -> Bool, isPassivePreview: (Modal) -> Bool) -> Bool {
+            isClosing || stack.last { isPresented($0) && reaches(passivePreview: isPassivePreview($0)) } === modal
+        }
     }
 }

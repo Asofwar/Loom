@@ -164,6 +164,24 @@ public extension LoomFocusProvider {
     var responder: NSResponder? { focusTarget as? NSResponder }
 }
 
+public protocol LoomHostedLayer: AnyObject {
+    var layer: CALayer { get }
+    func update(_ element: Element, size: CGSize, scale: CGFloat, space: CGColorSpace, theme: LoomTheme)
+    func hosted(in view: NSView?)
+    var playsMedia: Bool { get }
+    var playbackVisibleAncestorID: String? { get }
+    var playsInBackgroundWindow: Bool { get }
+    func setPlayable(_ playable: Bool)
+}
+
+public extension LoomHostedLayer {
+    func hosted(in view: NSView?) {}
+    var playsMedia: Bool { false }
+    var playbackVisibleAncestorID: String? { nil }
+    var playsInBackgroundWindow: Bool { false }
+    func setPlayable(_ playable: Bool) {}
+}
+
 public protocol LoomLayerProvider: LoomHostedLayer {
     var nativeContent: LoomHostLayer { get }
     func attached(to host: LoomHost?)

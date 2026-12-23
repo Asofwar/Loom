@@ -84,4 +84,25 @@ final class ModalInputTests: XCTestCase {
         XCTAssertFalse(press.end(at: inside, bounds: bounds, container: container))
         XCTAssertFalse(press.end(at: outside, bounds: bounds, container: container))
     }
+
+    func testOnlyTheFrontModalOfTheWindowReceivesInput() {
+        final class Sheet {
+            let window: Int, passive: Bool
+            init(_ window: Int, passive: Bool = false) {
+                self.window = window
+                self.passive = passive
+            }
+        }
+        let back = Sheet(1), front = Sheet(1), preview = Sheet(1, passive: true), elsewhere = Sheet(2)
+        let stack = [back, front, preview, elsewhere]
+        func receives(_ sheet: Sheet, _ input: LoomDocumentModal.Input, closing: Bool = false) -> Bool {
+            input.reaches(sheet, isClosing: closing, in: stack, isPresented: { $0.window == sheet.window }, isPassivePreview: { $0.passive })
+        }
+        for input in [LoomDocumentModal.Input.press, .enter, .key] {
+            XCTAssertEqual(stack.map { receives($0, input) }, [false, true, false, true])
+        }
+        XCTAssertEqual(stack.map { receives($0, .escape) }, [false, false, true, true])
+        XCTAssertTrue(receives(back, .press, closing: true))
+        XCTAssertFalse(receives(Sheet(3), .key))
+    }
 }

@@ -78,6 +78,13 @@ struct ChartPlotKey: Equatable {
     }
 }
 
+struct ChartSeriesPresentation: Equatable {
+    let opacity: Float
+    let stroke: ChartPlotPresentationPlan.StrokeStyle?
+    let areaOpacity: Float?
+    let showsHighlight: Bool
+}
+
 struct ChartPlotPresentationPlan {
     enum StrokeStyle: Equatable {
         case rounded
@@ -137,6 +144,15 @@ struct ChartPlotPresentationPlan {
 
     private func paint(forSeries index: Int) -> ChartSeriesPaint {
         ChartSeriesPaint(type: drawing.type, weight: drawing.weights[index], highlighting: hasHighlight)
+    }
+
+    func series(forSeries index: Int, isStroked: Bool, hasUnderlay: Bool, hasHighlight showsHighlight: Bool) -> ChartSeriesPresentation {
+        ChartSeriesPresentation(
+            opacity: seriesOpacity(forSeries: index),
+            stroke: isStroked ? strokeStyle : nil,
+            areaOpacity: hasArea && hasUnderlay ? areaOpacity(forSeries: index) : nil,
+            showsHighlight: hasHighlight && showsHighlight
+        )
     }
 
     func visibleAreaCount(pathCount: Int) -> Int {

@@ -27,4 +27,17 @@ public enum LoomIconDrawPlan {
     public static func maskScale(pixelWidth: Int, pixelHeight: Int, size: CGSize) -> CGPoint {
         CGPoint(x: CGFloat(pixelWidth) / size.width, y: CGFloat(pixelHeight) / size.height)
     }
+
+    public static func placeMask(pixelWidth: Int, pixelHeight: Int, size: CGSize, scaleBy: (CGFloat, CGFloat) -> Void, translateBy: (CGFloat, CGFloat) -> Void) {
+        let scale = maskScale(pixelWidth: pixelWidth, pixelHeight: pixelHeight, size: size)
+        scaleBy(scale.x, scale.y)
+        translateBy(0, size.height)
+        scaleBy(1, -1)
+    }
+
+    public static func placeDrawing(in rect: CGRect, flipped: Bool, scaleBy: (CGFloat, CGFloat) -> Void, translateBy: (CGFloat, CGFloat) -> Void) {
+        guard !flipped else { return }
+        translateBy(0, unflippedTranslateY(rect: rect))
+        scaleBy(1, -1)
+    }
 }

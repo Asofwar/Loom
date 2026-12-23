@@ -32,6 +32,22 @@ extension LoomMediaScrollGeometry {
 }
 
 enum LoomMediaScrollPolicy {
+    enum RaisedUpkeep {
+        case follow(Element)
+        case keep
+        case prune
+
+        var isLive: Bool {
+            if case .prune = self { return false }
+            return true
+        }
+    }
+
+    static func raisedUpkeep<Scrolls: Sequence>(of scroll: Element?, among raised: Scrolls, attached: (Element) -> Bool) -> RaisedUpkeep where Scrolls.Element == LoomCore.Element? {
+        guard let scroll, raised.contains(where: { $0 === scroll }) else { return .prune }
+        return attached(scroll) ? .follow(scroll) : .keep
+    }
+
     static func pruneRaisedDecision(live: Bool, empty: @autoclosure () -> Bool) -> Bool {
         !live && empty()
     }

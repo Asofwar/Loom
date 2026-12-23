@@ -29,4 +29,18 @@ final class MediaScrollGeometryTests: XCTestCase {
         XCTAssertNil(LoomMediaScrollPolicy.container(for: child, mediaFollowsScroll: true, hostedViewsFollowScroll: true) { (1, $0 === inner, true) })
         XCTAssertNil(LoomMediaScrollPolicy.container(for: child, mediaFollowsScroll: true, hostedViewsFollowScroll: false) { _ in (1, false, true) })
     }
+
+    func testRaisedLayersFollowOnlyAnAttachedScrollThatStillRaisesSomething() throws {
+        let runtime = LoomRuntime(document: try LoomCompiler.compile("ScrollView { ScrollView { Rect() } }"))
+        let outer = runtime.root, inner = try XCTUnwrap(outer.children.first)
+        func upkeep(_ scroll: Element?, _ raised: [Element?], attached: Bool = true) -> LoomMediaScrollPolicy.RaisedUpkeep {
+            LoomMediaScrollPolicy.raisedUpkeep(of: scroll, among: raised) { $0 === scroll && attached }
+        }
+        guard case let .follow(scroll) = upkeep(inner, [nil, outer, inner]) else { return XCTFail("an attached scroll is followed") }
+        XCTAssertTrue(scroll === inner)
+        guard case .keep = upkeep(inner, [inner], attached: false) else { return XCTFail("a detached scroll keeps its place") }
+        XCTAssertTrue(upkeep(inner, [inner], attached: false).isLive)
+        XCTAssertFalse(upkeep(inner, [nil, outer]).isLive)
+        XCTAssertFalse(upkeep(nil, [nil, inner]).isLive)
+    }
 }

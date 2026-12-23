@@ -86,4 +86,34 @@ final class LayerTransitionsTests: XCTestCase {
         XCTAssertEqual(wave?.origin.x ?? 0, 100 - expectedRadius, accuracy: 1e-4)
         XCTAssertEqual(wave?.origin.y ?? 0, 20 - expectedRadius, accuracy: 1e-4)
     }
+
+    func testTextRollFindsDigitsAndRefusesTextWithoutThemOrWithTooMany() {
+        XCTAssertEqual(TextRollModel.digits(in: "a1,20"), [.init(index: 1, value: 1), .init(index: 3, value: 2), .init(index: 4, value: 0)])
+        XCTAssertNil(TextRollModel.digits(in: ""))
+        XCTAssertNil(TextRollModel.digits(in: "\u{0661}\u{0662}"))
+        XCTAssertEqual(TextRollModel.digits(in: String(repeating: "7", count: TextRollModel.maxDigits) as NSString)?.count, TextRollModel.maxDigits)
+        XCTAssertNil(TextRollModel.digits(in: String(repeating: "7", count: TextRollModel.maxDigits + 1) as NSString))
+        XCTAssertEqual(TextRollModel.window(for: CGSize(width: 40, height: 20)), CGRect(x: 0, y: -3, width: 40, height: 26))
+    }
+
+    func testTextRollColumnsCenterEveryDigitOnTheFinalOne() {
+        let window = CGRect(x: 0, y: -3, width: 60, height: 26)
+        let column = TextRollModel.Column(span: 10...18, pen: 2, baseline: 19, window: window, advances: [8, 5, 11], ascent: 14, capHeight: 10, lineHeight: 17)
+        XCTAssertEqual(column.frame, CGRect(x: 8, y: -3, width: 16, height: 26))
+        XCTAssertEqual(column.anchor.x, 0.5, accuracy: 1e-12)
+        XCTAssertEqual(column.anchor.y, 14.0 / 26, accuracy: 1e-12)
+        XCTAssertEqual(column.height, 17)
+        XCTAssertEqual([0, 1, 2, 10, 11].map(column.value(at:)), [0, 1, 2, 0, 1])
+        for step in 0..<3 {
+            XCTAssertEqual(column.frame.minX + column.glyphX(at: step) + [8, 5, 11][step] / 2, 16, accuracy: 1e-12)
+        }
+        XCTAssertEqual(column.glyphX(at: 11), column.glyphX(at: 1))
+    }
+
+    func testTextRollColumnsWithoutAFontUseTheLine() {
+        let window = CGRect(x: 0, y: -3, width: 60, height: 26)
+        let column = TextRollModel.Column(span: 0...8, pen: 0, baseline: 19, window: window, advances: [8], ascent: 14, capHeight: nil, lineHeight: nil)
+        XCTAssertEqual(column.anchor.y, 15.5 / 26, accuracy: 1e-12)
+        XCTAssertEqual(column.height, 26)
+    }
 }

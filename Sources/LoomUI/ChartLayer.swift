@@ -691,23 +691,24 @@ final class ChartLayer: LoomLayer {
             shape.isHidden = false
             shape.frame = frame
             shape.path = part.path
-            shape.fillColor = part.stroke ? nil : color
-            shape.strokeColor = part.stroke ? color : nil
-            if part.stroke {
-                let step = plan.strokeStyle == .step
+            let series = plan.series(forSeries: part.seriesIndex, isStroked: part.stroke, hasUnderlay: part.underlay != nil, hasHighlight: part.highlight != nil)
+            shape.fillColor = series.stroke == nil ? color : nil
+            shape.strokeColor = series.stroke == nil ? nil : color
+            if let stroke = series.stroke {
+                let step = stroke == .step
                 shape.lineWidth = ChartPlotPresentationPlan.strokeWidth
                 shape.lineJoin = step ? .miter : .round
                 shape.lineCap = step ? .butt : .round
             }
-            shape.opacity = plan.seriesOpacity(forSeries: part.seriesIndex)
+            shape.opacity = series.opacity
 
             if plan.hasArea {
                 let gradient = areaGradients[index]
-                gradient.isHidden = part.underlay == nil
-                if let underlay = part.underlay {
+                gradient.isHidden = series.areaOpacity == nil
+                if let underlay = part.underlay, let opacity = series.areaOpacity {
                     gradient.frame = frame
                     gradient.colors = [color.copy(alpha: ChartPlotPresentationPlan.areaTopAlpha) ?? color, color.copy(alpha: 0) ?? color]
-                    gradient.opacity = plan.areaOpacity(forSeries: part.seriesIndex)
+                    gradient.opacity = opacity
                     let mask = areaMasks[index]
                     mask.frame = frame
                     mask.path = underlay
@@ -715,7 +716,7 @@ final class ChartLayer: LoomLayer {
             }
             if plan.hasHighlight {
                 let shape = highlights[index]
-                shape.isHidden = part.highlight == nil
+                shape.isHidden = !series.showsHighlight
                 if let highlight = part.highlight {
                     shape.frame = frame
                     shape.path = highlight

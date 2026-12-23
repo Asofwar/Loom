@@ -57,13 +57,14 @@ extension LoomView {
         renderer.syncScrollRaised(animation: animation)
         for container in mediaContainers.values {
             guard let raised = container.document.raised else { continue }
-            let scroll = raised.scroll
-            let live = scroll.map { s in renderer.scrollRaised.values.contains { $0.scroll === s } } ?? false
-            if live, let scroll, let layer = scroll.renderObject as? ScrollLayer, layer.superlayer != nil {
+            let upkeep = LoomMediaScrollPolicy.raisedUpkeep(of: raised.scroll, among: renderer.scrollRaised.values.lazy.map(\.scroll)) {
+                ($0.renderObject as? ScrollLayer)?.superlayer != nil
+            }
+            if case let .follow(scroll) = upkeep, let layer = scroll.renderObject as? ScrollLayer {
                 container.place(frame: mediaContainerFrame(scroll), content: layer.content)
                 applyContainerScale(container, scroll: scroll)
             }
-            container.document.pruneRaised(live: live)
+            container.document.pruneRaised(live: upkeep.isLive)
         }
     }
 

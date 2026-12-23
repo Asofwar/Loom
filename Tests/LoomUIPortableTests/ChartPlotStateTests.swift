@@ -273,4 +273,29 @@ final class ChartPlotStateTests: XCTestCase {
         XCTAssertTrue(stackedBars.bullets.isEmpty)
         XCTAssertEqual(stackedBars.x, 80, accuracy: 1e-6)
     }
+
+    func testSeriesPresentationFollowsTheChartType() {
+        func plan(_ type: ChartType, hovered: Int? = nil) -> ChartPlotPresentationPlan {
+            ChartPlotPresentationPlan(data: data, type: type, size: CGSize(width: 100, height: 50), scale: 2,
+                                      viewport: makeViewport(), weights: [1, 0.5, 0], hoveredIndex: hovered)
+        }
+        func series(_ plan: ChartPlotPresentationPlan, _ index: Int, stroked: Bool, underlay: Bool = false, highlight: Bool = false) -> ChartSeriesPresentation {
+            plan.series(forSeries: index, isStroked: stroked, hasUnderlay: underlay, hasHighlight: highlight)
+        }
+        let line = plan(.line)
+        XCTAssertEqual(series(line, 1, stroked: true, underlay: true, highlight: true),
+                       ChartSeriesPresentation(opacity: line.seriesOpacity(forSeries: 1), stroke: .rounded, areaOpacity: nil, showsHighlight: false))
+        XCTAssertEqual(series(plan(.step), 0, stroked: true).stroke, .step)
+
+        let area = plan(.area)
+        XCTAssertEqual(series(area, 0, stroked: true, underlay: true).areaOpacity, area.areaOpacity(forSeries: 0))
+        XCTAssertNil(series(area, 0, stroked: true).areaOpacity)
+
+        let bars = plan(.bars, hovered: 2)
+        XCTAssertNil(series(bars, 0, stroked: false).stroke)
+        XCTAssertTrue(series(bars, 0, stroked: false, highlight: true).showsHighlight)
+        XCTAssertFalse(series(bars, 0, stroked: false).showsHighlight)
+        XCTAssertLessThan(series(bars, 0, stroked: false).opacity, series(plan(.bars), 0, stroked: false).opacity)
+        XCTAssertFalse(series(plan(.bars), 0, stroked: false, highlight: true).showsHighlight)
+    }
 }

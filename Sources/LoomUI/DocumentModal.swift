@@ -664,7 +664,8 @@ public final class LoomDocumentModal: NSObject {
         monitors[key] = NSEvent.addLocalMonitorForEvents(matching: [.keyDown, .leftMouseDown, .rightMouseDown]) { [weak window, weak owner] event in
             guard let window, let owner = owner as? LoomDocumentModal, event.window === window else { return event }
             let input = Input(keyCode: event.type == .keyDown ? event.keyCode : nil)
-            guard owner.isClosing || stack.last(where: { $0.presentingWindow === window && input.reaches(passivePreview: $0.rootView.isPassivePreview) }) === owner else { return event }
+            guard input.reaches(owner, isClosing: owner.isClosing, in: presented, isPresented: { $0.presentingWindow === window },
+                                isPassivePreview: { $0.rootView.isPassivePreview }) else { return event }
             return bindings.consumes(input, composing: window.isComposingText) ? nil : event
         }
     }

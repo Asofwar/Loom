@@ -80,10 +80,7 @@ public final class LoomIconRaster {
 
     static func mask(_ vector: LoomVector, _ prepared: VectorPrepared, width pw: Int, height ph: Int, size: CGSize) -> CGImage? {
         guard let ctx = CGContext(data: nil, width: pw, height: ph, bitsPerComponent: 8, bytesPerRow: pw, space: CGColorSpaceCreateDeviceGray(), bitmapInfo: CGImageAlphaInfo.alphaOnly.rawValue) else { return nil }
-        let scale = LoomIconDrawPlan.maskScale(pixelWidth: pw, pixelHeight: ph, size: size)
-        ctx.scaleBy(x: scale.x, y: scale.y)
-        ctx.translateBy(x: 0, y: size.height)
-        ctx.scaleBy(x: 1, y: -1)
+        LoomIconDrawPlan.placeMask(pixelWidth: pw, pixelHeight: ph, size: size, scaleBy: { ctx.scaleBy(x: $0, y: $1) }, translateBy: { ctx.translateBy(x: $0, y: $1) })
         LoomVectorRender.draw(vector, prepared, in: ctx, rect: CGRect(origin: .zero, size: size), current: LoomIconRaster.black, tint: nil)
         return ctx.makeImage()
     }
@@ -106,10 +103,7 @@ public final class LoomIconDrawing {
     public func draw(in ctx: CGContext, rect: CGRect, flipped: Bool) {
         guard LoomIconDrawPlan.shouldDraw(rect: rect) else { return }
         ctx.saveGState()
-        if !flipped {
-            ctx.translateBy(x: 0, y: LoomIconDrawPlan.unflippedTranslateY(rect: rect))
-            ctx.scaleBy(x: 1, y: -1)
-        }
+        LoomIconDrawPlan.placeDrawing(in: rect, flipped: flipped, scaleBy: { ctx.scaleBy(x: $0, y: $1) }, translateBy: { ctx.translateBy(x: $0, y: $1) })
         LoomVectorRender.draw(vector, prepared, in: ctx, rect: rect, current: LoomIconDrawing.black, tint: nil)
         ctx.restoreGState()
     }

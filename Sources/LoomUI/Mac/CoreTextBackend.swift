@@ -922,7 +922,12 @@ extension LoomCoreTextBackend {
         private let attributed: NSAttributedString
         private static let fromContext = NSAttributedString.Key(kCTForegroundColorFromContextAttributeName as String)
 
+        let ascent: CGFloat
+
         init(box: TextBox, line: CTLine, color: CGColor) {
+            var ascent: CGFloat = 0
+            CTLineGetTypographicBounds(line, &ascent, nil, nil)
+            self.ascent = ascent
             let fromContext = Self.fromContext
             func applyFallbackInk(_ attributes: inout [NSAttributedString.Key: Any]) {
                 if attributes[fromContext] != nil || attributes[.foregroundColor] == nil {
@@ -952,18 +957,41 @@ extension LoomCoreTextBackend {
             text.addAttribute(.foregroundColor, value: NSColor.clear.cgColor, range: range)
         }
 
-        func excluding(_ indices: [Int]) -> CTLine {
+        func excluding(_ indices: [Int]) -> Glyphs {
             let rest = NSMutableAttributedString(attributedString: attributed)
             for index in indices { Self.clear(rest, NSRange(location: index, length: 1)) }
-            return CTLineCreateWithAttributedString(rest)
+            return Glyphs(line: CTLineCreateWithAttributedString(rest))
         }
 
-        func variants(at index: Int, through last: Int) -> (font: CTFont?, cacheIndex: Int, lines: [CTLine]) {
+        struct Glyphs {
+            fileprivate let line: CTLine
+
+            var advance: CGFloat { CGFloat(CTLineGetTypographicBounds(line, nil, nil, nil)) }
+
+            func image(at position: CGPoint, size: CGSize, scale: CGFloat, space: CGColorSpace, smooth: Bool) -> CGImage? {
+                let pw = Int((size.width * scale).rounded(.up)), ph = Int((size.height * scale).rounded(.up))
+                guard pw > 0, ph > 0, pw <= LoomRuntimeLimits.bitmapSide, ph <= LoomRuntimeLimits.bitmapSide, let bitmap = LoomBitmap(width: pw, height: ph, space: space) else { return nil }
+                let ctx = bitmap.context
+                ctx.scaleBy(x: scale, y: scale)
+                ctx.setAllowsAntialiasing(true)
+                ctx.setShouldAntialias(true)
+                ctx.setAllowsFontSubpixelPositioning(true)
+                ctx.setShouldSubpixelPositionFonts(true)
+                ctx.setAllowsFontSmoothing(smooth)
+                ctx.setShouldSmoothFonts(smooth)
+                ctx.textMatrix = .identity
+                ctx.textPosition = CGPoint(x: position.x, y: size.height - position.y)
+                CTLineDraw(line, ctx)
+                return bitmap.makeImage()
+            }
+        }
+
+        func variants(at index: Int, through last: Int) -> (capHeight: CGFloat?, lineHeight: CGFloat?, cacheIndex: Int, glyphs: [Glyphs]) {
             var run = NSRange()
             let glyphAttributes = attributed.attributes(at: index, effectiveRange: &run)
             let font: CTFont? = glyphAttributes[.font].flatMap { CFGetTypeID($0 as CFTypeRef) == CTFontGetTypeID() ? ($0 as! CTFont) : nil }
-            let lines = (0...last).map { CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: glyphAttributes)) }
-            return (font, run.location, lines)
+            let glyphs = (0...last).map { Glyphs(line: CTLineCreateWithAttributedString(NSAttributedString(string: String($0), attributes: glyphAttributes))) }
+            return (font.map { CTFontGetCapHeight($0) }, font.map { CTFontGetAscent($0) + CTFontGetDescent($0) }, run.location, glyphs)
         }
     }
 }
