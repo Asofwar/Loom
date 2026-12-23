@@ -1016,7 +1016,7 @@ final class LoomMetalGlassPipelines {
         d.mipmapLevelCount = mips
         d.usage = [.shaderRead, .renderTarget]
         d.storageMode = .private
-        if #available(macOS 12.5, *) { d.compressionType = .lossy }
+        if #available(macOS 12.5, *), device.supportsFamily(.apple8) { d.compressionType = .lossy }
         guard let t = device.makeTexture(descriptor: d) else { return nil }
         _ = textures.insert(key, t, bytes: t.allocatedSize)
         return t
