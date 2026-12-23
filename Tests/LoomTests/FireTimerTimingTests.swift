@@ -1,5 +1,5 @@
 import XCTest
-@testable import LoomUI
+import LoomCore
 
 final class FireTimerTimingTests: XCTestCase {
     func testGeometryAndAnglesMatchTheHostDrawing() {
@@ -62,5 +62,68 @@ final class FireTimerTimingTests: XCTestCase {
     func testInfiniteDeadlineStaysAtTheFullTimeout() {
         let countdown = FireTimerCountdown()
         XCTAssertEqual(countdown.remaining(deadline: .infinity, timeout: 7, at: 100), 7)
+    }
+
+    func testStateRestartsOnANewDeadlineAndKeepsPausesOtherwise() {
+        var state = FireTimerState()
+        XCTAssertTrue(state.set(deadline: 110, timeout: 20, paused: false, at: 100))
+        XCTAssertFalse(state.set(deadline: 110, timeout: 20, paused: false, at: 101))
+        XCTAssertTrue(state.set(deadline: 110, timeout: 20, paused: true, at: 102))
+        XCTAssertEqual(state.remaining(at: 105), 8)
+        XCTAssertTrue(state.set(deadline: 110, timeout: 20, paused: false, at: 106))
+        XCTAssertEqual(state.remaining(at: 107), 7)
+        XCTAssertTrue(state.set(deadline: 120, timeout: 20, paused: false, at: 107))
+        XCTAssertEqual(state.remaining(at: 107), 13)
+    }
+
+    func testStateSendsEachEventOnceUntilRestarted() {
+        var state = FireTimerState()
+        _ = state.set(deadline: 110, timeout: 20, paused: false, at: 95)
+        XCTAssertEqual(state.due(at: 95, hasEvents: true), 100)
+        XCTAssertEqual(state.events(at: 95, hasEvents: true), [])
+        XCTAssertEqual(state.events(at: 100, hasEvents: true), [.half])
+        XCTAssertEqual(state.events(at: 101, hasEvents: true), [])
+        XCTAssertEqual(state.due(at: 101, hasEvents: true), 110)
+        XCTAssertEqual(state.events(at: 110, hasEvents: true), [.timeout])
+        XCTAssertNil(state.due(at: 110, hasEvents: true))
+        _ = state.set(deadline: 110, timeout: 20, paused: false, restart: true, at: 111)
+        XCTAssertEqual(state.events(at: 111, hasEvents: true), [.half, .timeout])
+    }
+
+    func testStateWithoutADeadlineNeverCounts() {
+        var state = FireTimerState()
+        _ = state.set(deadline: 0, timeout: 20, paused: false, at: 1)
+        XCTAssertFalse(state.timed)
+        XCTAssertEqual(state.remaining(at: 1), 0)
+        _ = state.set(deadline: .infinity, timeout: 20, paused: false, at: 1)
+        XCTAssertTrue(state.timed)
+        XCTAssertFalse(state.counting)
+        XCTAssertNil(state.due(at: 1, hasEvents: true))
+    }
+
+    func testBlendStepsOnWholeSecondsBetweenNeighbours() throws {
+        let blend = FireTimerBlend([SIMD4(0, 0, 0, 1), SIMD4(1, 0.5, 0, 1), SIMD4(1, 1, 1, 0)])
+        XCTAssertNil(FireTimerBlend.progress(deadline: .infinity, timeout: 10, wall: 0))
+        XCTAssertNil(FireTimerBlend.progress(deadline: 0, timeout: 10, wall: 0))
+        XCTAssertEqual(FireTimerBlend.progress(deadline: 110.9, timeout: 10, wall: 105.9), 0.5)
+        XCTAssertEqual(blend.at(-1).color, SIMD4(0, 0, 0, 1))
+        XCTAssertEqual(blend.at(0.25).color, SIMD4(0.5, 0.25, 0, 1))
+        XCTAssertEqual(blend.at(2).color, SIMD4(1, 1, 1, 0))
+        XCTAssertEqual(blend.perSecondStep, 2)
+        XCTAssertNil(FireTimerBlend([nil, SIMD4(1, 1, 1, 1)]).at(0.5).color)
+    }
+
+    func testSparksLeaveTheHeadAndFade() {
+        let geometry = FireTimerGeometry.make(CGSize(width: 50, height: 50), lineWidth: 2)
+        XCTAssertEqual(FireTimerEmitter.sparks(geometry, timeout: 10, remaining: 9.95), [])
+        XCTAssertEqual(FireTimerEmitter.sparks(geometry, timeout: 10, remaining: 0), [])
+        let sparks = FireTimerEmitter.sparks(geometry, timeout: 10, remaining: 5)
+        XCTAssertEqual(sparks, FireTimerEmitter.sparks(geometry, timeout: 10, remaining: 5))
+        XCTAssertTrue((30...54).contains(sparks.count))
+        XCTAssertTrue(sparks.allSatisfy { $0.opacity > 0 && $0.opacity <= 1 })
+        for spark in sparks {
+            let away = hypot(spark.position.x - geometry.center.x, spark.position.y - geometry.center.y)
+            XCTAssertEqual(away, geometry.radius, accuracy: 6.5)
+        }
     }
 }

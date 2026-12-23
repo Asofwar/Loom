@@ -46,6 +46,9 @@ final class Painter {
     private var stands: [String: Stand] = [:]
     var voiceBlobs: UInt64 = 0
     var reducesMotion = false
+    var trusted = true
+    var wall: () -> Double = { Date().timeIntervalSince1970 }
+    var fireTimers: [Element] = []
     var changingNodes: [Bool] = []
     var nativeControls: Set<NodeKind> = []
     private var turn = 0
@@ -76,6 +79,7 @@ final class Painter {
         tilts.begin(at: time, reducesMotion: reducesMotion)
         animations.reordered = reorder.flatMap { $0.isLifted ? $0.container : nil }
         turn &+= 1
+        fireTimers.removeAll(keepingCapacity: true)
         let bounds = CGRect(origin: .zero, size: size)
         window = canvas.t.bounds(bounds)
         canvas.fill(bounds, background)
@@ -595,7 +599,7 @@ final class Painter {
         case .spinner, .infiniteProgress: spinner(e, c, inner)
         case .radialProgress: radial(e, c, bounds)
         case .pieChart: pieChart(e, c, bounds)
-        case .fireTimer: ring(e, c, inner)
+        case .fireTimer: fireTimer(e, c, bounds)
         case .waveform: waveform(e, c, inner)
         case .storyRing: stories(e, c, bounds)
         case .textField, .searchField, .tokenField: input(e, c, bounds)
@@ -1011,15 +1015,6 @@ final class Painter {
         let from = time.truncatingRemainder(dividingBy: 1) * 2 * .pi
         c.arc(CGPoint(x: rect.midX, y: rect.midY), radius, from, from + sweep, width: width, ink)
         if sweep < 2 * .pi { again(1.0 / 60) }
-    }
-
-    private func ring(_ e: Element, _ c: Canvas, _ rect: CGRect) {
-        let side = Double(min(rect.width, rect.height)), width = Double(e.style.lineWidth ?? 2)
-        let center = CGPoint(x: rect.midX, y: rect.midY)
-        let f = Double(Self.fraction(e))
-        let ink = palette.ink(e.style.tint ?? e.effectiveForeground, "accent")
-        c.arc(center, side / 2 - width / 2, 0, 2 * .pi, width: width, ink.faded(0.2))
-        c.arc(center, side / 2 - width / 2, -.pi / 2, -.pi / 2 + 2 * .pi * max(0.02, f), width: width, ink)
     }
 
     private func radial(_ e: Element, _ c: Canvas, _ bounds: CGRect) {
