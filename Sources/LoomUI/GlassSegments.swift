@@ -242,14 +242,14 @@ final class SegmentsLayer: LoomLayer {
                 layer.removeFromSuperlayer()
                 return
             }
-            LoomLayerTransaction.begin()
-            LoomLayerTransaction.onCompletion {
+            let finish = {
                 layer.contents = nil
                 layer.removeFromSuperlayer()
             }
-            LoomLensLayers.pop(layer, from: 1, to: 0, duration: LoomSegmentIcons.exit)
-            layer.opacity = 0
-            LoomLayerTransaction.commit()
+            LoomFrameCommit.animate([layer], keys: ["pop"], then: finish) {
+                LoomLensLayers.pop(layer, from: 1, to: 0, duration: LoomSegmentIcons.exit)
+                layer.opacity = 0
+            }
         }
 
         func remove(animated: Bool = false) {

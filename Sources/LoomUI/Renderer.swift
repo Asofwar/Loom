@@ -1062,9 +1062,10 @@ final class Renderer {
 
     private typealias RetiringMasks = [(owner: LoomLayer, mask: LoomSlicedImageMask)]
 
-    private func finishRetirementInFrame(_ layer: LoomLayer, masks: RetiringMasks) {
-        let finish = { self.finishRetirement(layer, masks: masks) }
-        if !LoomFrameCommit.inNextFrame(finish) { finish() }
+    private static let retireKeys = ["retire", "retireSlide", "retireScale", "retireDrift", LoomBlur.animationKey]
+
+    private func finishRetirement(_ layer: LoomLayer, masks: RetiringMasks, after animate: () -> Void) {
+        LoomFrameCommit.animate([layer], keys: Renderer.retireKeys, then: { self.finishRetirement(layer, masks: masks) }, animate)
     }
 
     private func finishRetirement(_ layer: LoomLayer, masks: RetiringMasks) {
@@ -1091,50 +1092,48 @@ final class Renderer {
             let move = LoomSlide.position(from: .zero, to: offset, spring: spring, duration: duration, timing: timing)
             move.fillMode = .forwards
             move.isRemovedOnCompletion = false
-            CATransaction.begin()
-            CATransaction.setCompletionBlock { self.finishRetirementInFrame(l, masks: masks) }
-            l.add(move, forKey: slide.fade ? "retireSlide" : "retire")
-            if slide.fade {
-                l.add(Renderer.sideOpacity(from: l.presentation()?.opacity ?? l.opacity, to: 0, curve: nil, duration: duration, timing: LoomSlide.fadeTiming(spring: spring, timing: timing)), forKey: "retire")
-                l.opacity = 0
+            finishRetirement(l, masks: masks) {
+                l.add(move, forKey: slide.fade ? "retireSlide" : "retire")
+                if slide.fade {
+                    l.add(Renderer.sideOpacity(from: l.presentation()?.opacity ?? l.opacity, to: 0, curve: nil, duration: duration, timing: LoomSlide.fadeTiming(spring: spring, timing: timing)), forKey: "retire")
+                    l.opacity = 0
+                }
+                l.animating = false
             }
-            l.animating = false
-            CATransaction.commit()
             return
         }
         let soft = LoomSideMotion.isSoft(side.name)
         let shown = l.presentation() ?? l
         let o = soft ? LoomNativeMotion.softFade(from: shown.opacity, to: 0) : Renderer.sideOpacity(from: shown.opacity, to: 0, curve: side.curve, duration: duration, timing: timing)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { self.finishRetirementInFrame(l, masks: masks) }
-        l.add(o, forKey: "retire")
-        let name = side.name
-        if name == "softShrink" || name == "nativeSoftShrink" {
-            let scale = Renderer.softScaleAnimation(from: Renderer.scale(of: shown), to: (side.scale ?? 0.1) * Renderer.scale(of: l), duration: duration)
-            scale.fillMode = .forwards
-            scale.isRemovedOnCompletion = false
-            l.add(scale, forKey: "retireScale")
-        } else if name == "shrink" || name == "springShrink" {
-            let scale = Renderer.scaleAnimation(from: Renderer.scale(of: shown), to: (side.scale ?? 0.2) * Renderer.scale(of: l), spring: name == "springShrink", duration: duration, timing: timing)
-            scale.fillMode = .forwards
-            scale.isRemovedOnCompletion = false
-            l.add(scale, forKey: "retireScale")
+        finishRetirement(l, masks: masks) {
+            l.add(o, forKey: "retire")
+            let name = side.name
+            if name == "softShrink" || name == "nativeSoftShrink" {
+                let scale = Renderer.softScaleAnimation(from: Renderer.scale(of: shown), to: (side.scale ?? 0.1) * Renderer.scale(of: l), duration: duration)
+                scale.fillMode = .forwards
+                scale.isRemovedOnCompletion = false
+                l.add(scale, forKey: "retireScale")
+            } else if name == "shrink" || name == "springShrink" {
+                let scale = Renderer.scaleAnimation(from: Renderer.scale(of: shown), to: (side.scale ?? 0.2) * Renderer.scale(of: l), spring: name == "springShrink", duration: duration, timing: timing)
+                scale.fillMode = .forwards
+                scale.isRemovedOnCompletion = false
+                l.add(scale, forKey: "retireScale")
+            }
+            if let shift = side.offset, shift != .zero {
+                let drift = CABasicAnimation(keyPath: "position")
+                drift.fromValue = NSValue(point: .zero)
+                drift.toValue = NSValue(point: NSPoint(x: shift.x, y: shift.y))
+                drift.isAdditive = true
+                drift.duration = duration
+                drift.timingFunction = timing
+                drift.fillMode = .forwards
+                drift.isRemovedOnCompletion = false
+                l.add(drift, forKey: "retireDrift")
+            }
+            exitBlur(l, side: side, duration: duration, timing: timing)
+            l.animating = false
+            l.opacity = 0
         }
-        if let shift = side.offset, shift != .zero {
-            let drift = CABasicAnimation(keyPath: "position")
-            drift.fromValue = NSValue(point: .zero)
-            drift.toValue = NSValue(point: NSPoint(x: shift.x, y: shift.y))
-            drift.isAdditive = true
-            drift.duration = duration
-            drift.timingFunction = timing
-            drift.fillMode = .forwards
-            drift.isRemovedOnCompletion = false
-            l.add(drift, forKey: "retireDrift")
-        }
-        exitBlur(l, side: side, duration: duration, timing: timing)
-        l.animating = false
-        l.opacity = 0
-        CATransaction.commit()
     }
 
     static func ownFade(_ e: Element) -> LoomCurve? {
@@ -1276,12 +1275,11 @@ final class Renderer {
         ghost.bounds = CGRect(origin: .zero, size: size)
         ghost.position = center
         addResidual(ghost, from: from, to: center, oldSize: oldSize, newSize: size, curve: structuralCurve)
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak ghost] in ghost?.removeFromSuperlayer() }
-        ghost.add(Renderer.ghostFade(from: ghost.opacity, to: 0, during: morph.leaves, duration: animation), forKey: "ghostRetire")
-        ghost.opacity = 0
-        l.add(Renderer.ghostFade(from: 0, to: l.opacity, during: morph.arrives, duration: animation), forKey: "ghostAppear")
-        CATransaction.commit()
+        LoomFrameCommit.animate([ghost], keys: ["ghostRetire"], then: { ghost.removeFromSuperlayer() }) {
+            ghost.add(Renderer.ghostFade(from: ghost.opacity, to: 0, during: morph.leaves, duration: animation), forKey: "ghostRetire")
+            ghost.opacity = 0
+            l.add(Renderer.ghostFade(from: 0, to: l.opacity, during: morph.arrives, duration: animation), forKey: "ghostAppear")
+        }
         CATransaction.commit()
     }
 
@@ -1372,25 +1370,24 @@ final class Renderer {
                 finishRetirement(l, masks: masks)
                 continue
             }
-            let fade: CAAnimation
-            CATransaction.begin()
-            if let crossfade {
-                fade = Self.fadeOutListMove(l, curve: crossfade, scrollShift: scrollShift)
-            } else if let own = own {
-                fade = own.animation(keyPath: "opacity", from: l.opacity, to: 0)
-            } else {
-                let linear = CABasicAnimation(keyPath: "opacity")
-                linear.fromValue = l.opacity
-                linear.toValue = 0
-                linear.duration = quietAppears ? min(animation, Renderer.quietRetire) : animation
-                if quietAppears { l.zPosition = -1 }
-                fade = linear
+            finishRetirement(l, masks: masks) {
+                let fade: CAAnimation
+                if let crossfade {
+                    fade = Self.fadeOutListMove(l, curve: crossfade, scrollShift: scrollShift)
+                } else if let own = own {
+                    fade = own.animation(keyPath: "opacity", from: l.opacity, to: 0)
+                } else {
+                    let linear = CABasicAnimation(keyPath: "opacity")
+                    linear.fromValue = l.opacity
+                    linear.toValue = 0
+                    linear.duration = quietAppears ? min(animation, Renderer.quietRetire) : animation
+                    if quietAppears { l.zPosition = -1 }
+                    fade = linear
+                }
+                l.add(fade, forKey: "retire")
+                l.animating = false
+                l.opacity = 0
             }
-            CATransaction.setCompletionBlock { self.finishRetirementInFrame(l, masks: masks) }
-            l.add(fade, forKey: "retire")
-            l.animating = false
-            l.opacity = 0
-            CATransaction.commit()
         }
     }
 

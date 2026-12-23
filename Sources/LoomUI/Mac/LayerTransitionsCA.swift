@@ -404,16 +404,15 @@ final class LoomRippleLayer: CALayer {
     }
 
     func fade() {
-        CATransaction.begin()
-        CATransaction.setDisableActions(true)
-        CATransaction.setCompletionBlock { [weak self] in self?.removeFromSuperlayer() }
-        let fade = CABasicAnimation(keyPath: "opacity")
-        fade.fromValue = presentation()?.opacity ?? opacity
-        fade.toValue = 0.0
-        fade.duration = LoomRippleLayer.fadeDuration
-        opacity = 0
-        add(fade, forKey: "fade")
-        CATransaction.commit()
+        LoomFrameCommit.animate([self], keys: ["fade"], then: { self.removeFromSuperlayer() }) {
+            CATransaction.setDisableActions(true)
+            let fade = CABasicAnimation(keyPath: "opacity")
+            fade.fromValue = presentation()?.opacity ?? opacity
+            fade.toValue = 0.0
+            fade.duration = LoomRippleLayer.fadeDuration
+            opacity = 0
+            add(fade, forKey: "fade")
+        }
     }
 }
 
