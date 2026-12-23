@@ -30,12 +30,14 @@ public final class LayoutBench {
         HostImages.prepare()
         StickerPlayer.prepare()
         CommitMeter.shared.install()
+        LoomMainProbe.after = { CommitTrace.shared.ranBlock($0, $1) }
         MainLoop.shared.install()
     }
 
     public func measure(_ scenario: Scenario) throws -> ScenarioResult {
         let document = try scenario.document()
         let counted = options.warmsUp ? autoreleasepool { run(scenario, document, probes: true) } : nil
+        if let counted, ProcessInfo.processInfo.environment["LOOM_COMMIT_ONLY"] != nil { return ScenarioResult([counted], counted: counted, settled: nil) }
         if let folder = options.snapshots {
             for dark in [false, true] { _ = autoreleasepool { run(scenario, document, snapshots: folder, dark: dark) } }
         }
@@ -52,6 +54,7 @@ public final class LayoutBench {
 
     private func run(_ scenario: Scenario, _ document: Document, probes: Bool = false, snapshots: URL? = nil, dark: Bool = false, settles: Bool = false) -> RunRecord {
         CommitMeter.shared.probes = probes
+        CommitTrace.shared.beginRun()
         LoomCaches.purge()
         let replay = snapshots != nil
         if replay { SnapshotReplay.begin(UInt64(scenario.seed)) }
@@ -103,6 +106,7 @@ public final class LayoutBench {
     private func measureFrame(_ stage: Stage, _ scenario: Scenario, _ frame: Int, target: CFTimeInterval, deadline: CFTimeInterval, _ recorder: Recorder) -> FrameSample {
         var sample = FrameSample()
         recorder.beginFrame()
+        CommitTrace.shared.beginFrame()
         let commits = CommitMeter.shared.commits
         let committed = CommitMeter.shared.seconds
         let heap = CommitMeter.shared.probes ? Heap.now() : nil
@@ -140,6 +144,7 @@ public final class LayoutBench {
         sample.cpu = Recorder.threadMilliseconds() - cpu
         sample.commit += (CommitMeter.shared.seconds - committed) * 1000
         sample.commits = Double(CommitMeter.shared.commits - commits)
+        if CommitMeter.shared.probes { CommitTrace.shared.endFrame(scenario.name, frame, sample.commits) }
         recorder.endFrame(&sample)
         return sample
     }
