@@ -69,6 +69,14 @@ fn retry_delay(failures: u32) -> Duration {
     Duration::from_secs((1 << failures.min(3)).min(LONGEST_RETRY))
 }
 
+fn wait_before_retry(played: bool, failures: &AtomicU32) -> Duration {
+    if played {
+        failures.store(0, Ordering::Relaxed);
+        return Duration::ZERO;
+    }
+    retry_delay(failures.fetch_add(1, Ordering::Relaxed))
+}
+
 fn lock<T>(value: &Mutex<T>) -> MutexGuard<'_, T> {
     value.lock().unwrap_or_else(PoisonError::into_inner)
 }
@@ -106,11 +114,6 @@ fn open(output: &Arc<Output>) -> Option<Stream> {
 
 fn play(output: &Arc<Output>, fill: Fill, lost: Lost) {
     let stream = open(output);
-    if stream.is_some() {
-        FAILURES.store(0, Ordering::Relaxed);
-    } else {
-        thread::sleep(retry_delay(FAILURES.fetch_add(1, Ordering::Relaxed)));
-    }
     let mut paused = false;
     while let Some(stream) = &stream {
         let mut queue = lock(&output.queue);
@@ -133,6 +136,9 @@ fn play(output: &Arc<Output>, fill: Fill, lost: Lost) {
             fill(BLOCK as u32);
         }
     }
+    drop(stream);
+    let played = lock(&output.queue).consumed.is_some();
+    thread::sleep(wait_before_retry(played, &FAILURES));
     let mut current = lock(&OUTPUT);
     if current.as_ref().is_some_and(|current| Arc::ptr_eq(current, output)) {
         *current = None;
@@ -218,6 +224,13 @@ mod tests {
     #[test]
     fn a_missing_device_is_tried_less_and_less_often() {
         assert_eq!([0, 1, 2, 3, 40].map(|failures| retry_delay(failures).as_secs()), [1, 2, 4, 8, 8]);
+    }
+
+    #[test]
+    fn only_a_device_that_played_is_reopened_at_once() {
+        let failures = AtomicU32::new(0);
+        let waits = [false, false, true, false].map(|played| wait_before_retry(played, &failures).as_secs());
+        assert_eq!(waits, [1, 2, 0, 1]);
     }
 
     #[test]

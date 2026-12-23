@@ -34,7 +34,9 @@ final class HostAudio: LoomAudioDevice {
     private static var block: [Float] = []
 
     static func install() {
+        #if !(os(Windows) && LOOM_PLATFORM_SERVICES)
         loom_host_attend { _ = RunLoop.main.run(mode: .default, before: .distantPast) }
+        #endif
         LoomAudioTimers.shared = HostAudioTimers()
         LoomAudioMixer.makeDevice = { mixer in
             HostAudio.mixer = mixer
