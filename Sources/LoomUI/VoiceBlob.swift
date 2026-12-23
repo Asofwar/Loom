@@ -82,6 +82,8 @@ final class VoiceBlobShape {
         let a = LoomBlobLayers.morph(on: shape, paths: paths, begin: run.continues ? run.begin : nil, duration: run.duration)
         if SnapshotReplay.time != nil {
             SnapshotReplay.queue.schedule(at: run.end, finish)
+        } else if LoomFrameCommit.timesAnimations {
+            LoomFrameCommit.schedule(at: run.end) { [weak shape = self.shape] in if shape?.presentation() != nil { finish() } }
         } else {
             a.delegate = LoomAnimationCompletion { finished in
                 if finished, !LoomFrameCommit.inNextFrame(finish) { finish() }

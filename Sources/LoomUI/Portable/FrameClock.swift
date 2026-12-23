@@ -79,9 +79,13 @@ final class LoomFrameClock {
         return clocks.contains { $0.cancelRequest != nil } || clocks.contains { $0.requestFrame() }
     }
 
+    static var canRequestFrame: Bool { clocks.contains { $0.clock?.canRequestFrame == true } }
+
+    private var canRequestFrame: Bool { cancelRequest != nil || (view?.frameWindow != nil && isVisible) }
+
     func requestFrame() -> Bool {
         if cancelRequest != nil { return true }
-        guard view?.frameWindow != nil, isVisible else { return false }
+        guard canRequestFrame else { return false }
         requests += 1
         let request = requests
         cancelRequest = add(maxFps: 0, fast: true) { [weak self] _ in self?.finishRequest() }

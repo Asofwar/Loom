@@ -75,6 +75,31 @@ enum LoomFrameCommit {
         return scheduler.scheduleAfterAnimations(now: LoomHostClock.now, tracks: layer.timingTracks(for: keys), work)
     }
 
+    static var timesAnimations: Bool { defers || (Thread.isMainThread && LoomFrameClock.canRequestFrame) }
+
+    static func schedule(at due: Double, _ work: @escaping () -> Void) {
+        if !scheduler.schedule(at: due, work) { scheduleTimedWork([LoomFrameCommitScheduler.TimedWork(due: due, work: work)]) }
+    }
+
+    static func animate(_ layers: [LoomAnimatedLayer], keys: [String], then finish: @escaping () -> Void, _ add: () -> Void) {
+        let timed = timesAnimations
+        LoomLayerTransaction.begin()
+        if !timed { LoomLayerTransaction.onCompletion { if !inNextFrame(finish) { finish() } } }
+        add()
+        if timed { finishInFrame(layers, keys: keys, finish) }
+        LoomLayerTransaction.commit()
+    }
+
+    private static func finishInFrame(_ layers: [LoomAnimatedLayer], keys: [String], _ finish: @escaping () -> Void) {
+        let now = LoomHostClock.now
+        let due = layers.flatMap { $0.timingTracks(for: keys) }.compactMap { $0.end(startingAt: now) }.max() ?? now
+        schedule(at: due) {
+            let now = LoomHostClock.now
+            guard layers.contains(where: { $0.timingTracks(for: keys).contains { $0.isRunning(at: now) } }) else { return finish() }
+            finishInFrame(layers, keys: keys, finish)
+        }
+    }
+
     static func inNextFrame(_ work: @escaping () -> Void) -> Bool {
         guard waitsForFrame() else { return false }
         return scheduler.scheduleInNextFrame(now: LoomHostClock.now, work)
@@ -86,7 +111,9 @@ enum LoomFrameCommit {
 
     private static func scheduleTimedWork(_ pending: [LoomFrameCommitScheduler.TimedWork]) {
         for item in pending {
-            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, item.due - LoomHostClock.now), execute: item.work)
+            DispatchQueue.main.asyncAfter(deadline: .now() + max(0, item.due - LoomHostClock.now)) {
+                if !inNextFrame(item.work) { item.work() }
+            }
         }
     }
 

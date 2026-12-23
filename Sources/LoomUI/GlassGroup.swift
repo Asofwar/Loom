@@ -457,18 +457,18 @@ extension Renderer {
         cancelGlassPlacement(member)
         tier.retire(member)
         member.owner = nil
-        CATransaction.begin()
-        CATransaction.setCompletionBlock { [weak self, weak member, weak tier] in
+        let layers = member.placedLayers, finish = { [weak self, weak member, weak tier] () -> Void in
             guard let self, let member, let tier else { return }
             self.finishGlassRetirement(member, in: tier)
         }
-        for layer in member.placedLayers {
-            let animation = fade(layer.presentation()?.opacity ?? layer.opacity)
-            animation.fillMode = .forwards
-            animation.isRemovedOnCompletion = false
-            layer.add(animation, forKey: LoomGlassTier.retireKey)
+        LoomFrameCommit.animate(layers, keys: [LoomGlassTier.retireKey], then: finish) {
+            for layer in layers {
+                let animation = fade(layer.presentation()?.opacity ?? layer.opacity)
+                animation.fillMode = .forwards
+                animation.isRemovedOnCompletion = false
+                layer.add(animation, forKey: LoomGlassTier.retireKey)
+            }
         }
-        CATransaction.commit()
     }
 
     func finishGlassRetirement(_ member: LoomHostedGlassSlot, in tier: LoomGlassTier) {

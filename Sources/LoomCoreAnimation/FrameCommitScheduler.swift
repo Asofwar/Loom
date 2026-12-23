@@ -16,6 +16,16 @@ public struct LoomAnimationTimingTrack: Equatable, Sendable {
         self.startTime = startTime
         self.duration = duration
     }
+
+    public func end(startingAt now: Double) -> Double? {
+        guard repeatCount == 0, repeatDuration == 0, !autoreverses, speed > 0 else { return nil }
+        return (startTime ?? now) + duration / speed
+    }
+
+    public func isRunning(at now: Double) -> Bool {
+        guard startTime != nil, let end = end(startingAt: now), end.isFinite else { return false }
+        return end > now + 0.0005 && end - now <= duration / speed
+    }
 }
 
 public struct LoomFrameCommitScheduler {
@@ -109,10 +119,14 @@ public struct LoomFrameCommitScheduler {
         guard frames > 0 else { return false }
         var due = now
         for track in tracks {
-            guard track.repeatCount == 0, track.repeatDuration == 0, !track.autoreverses, track.speed > 0 else { return false }
-            let start = track.startTime ?? now
-            due = max(due, start + track.duration / track.speed)
+            guard let end = track.end(startingAt: now) else { return false }
+            due = max(due, end)
         }
+        return schedule(at: due, work)
+    }
+
+    public mutating func schedule(at due: Double, _ work: @escaping () -> Void) -> Bool {
+        guard frames > 0 else { return false }
         timedWork.append(TimedWork(due: due, work: work))
         return true
     }

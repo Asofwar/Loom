@@ -199,6 +199,58 @@ final class FrameClockTests: XCTestCase {
         XCTAssertFalse(LoomFrameCommit.afterAnimations(on: layer, keys: ["spin"]) {})
     }
 
+    private func track(from start: Double?, duration: Double) -> LoomAnimationTimingTrack {
+        LoomAnimationTimingTrack(repeatCount: 0, repeatDuration: 0, autoreverses: false, speed: 1, startTime: start, duration: duration)
+    }
+
+    func testAnimationsFinishInsideAFrame() {
+        let layer = StubLayer()
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        var finished = 0
+        LoomFrameCommit.animate([layer], keys: ["retire"], then: { finished += 1 }) {
+            layer.tracks = [track(from: LoomHostClock.now - 2, duration: 1)]
+        }
+        XCTAssertEqual(finished, 0)
+        LoomFrameCommit.runDueWork()
+        XCTAssertEqual(finished, 1)
+        LoomFrameCommit.runDueWork()
+        XCTAssertEqual(finished, 1)
+    }
+
+    func testAnAnimationStartedAgainFinishesWithItsLastRun() {
+        let layer = StubLayer()
+        LoomFrameCommit.beginFrames()
+        defer { LoomFrameCommit.endFrames() }
+        var finished = 0
+        LoomFrameCommit.animate([layer], keys: ["retire"], then: { finished += 1 }) {
+            layer.tracks = [track(from: LoomHostClock.now - 2, duration: 1)]
+        }
+        layer.tracks = [track(from: LoomHostClock.now, duration: 0.05)]
+        LoomFrameCommit.runDueWork()
+        XCTAssertEqual(finished, 0)
+        Thread.sleep(forTimeInterval: 0.06)
+        LoomFrameCommit.runDueWork()
+        XCTAssertEqual(finished, 1)
+    }
+
+    func testAnimationsFinishInARequestedFrameWhenNothingMoves() throws {
+        let host = StubHost(), layer = StubLayer()
+        let clock = LoomFrameClock(view: host)
+        XCTAssertTrue(LoomFrameCommit.timesAnimations)
+        var finished = 0
+        LoomFrameCommit.animate([layer], keys: ["retire"], then: { finished += 1 }) {
+            layer.tracks = [track(from: nil, duration: 0.01)]
+        }
+        XCTAssertEqual(clock.subscriberCount, 0)
+        let deadline = Date().addingTimeInterval(2)
+        while clock.subscriberCount == 0, Date() < deadline { RunLoop.current.run(mode: .default, before: Date().addingTimeInterval(0.005)) }
+        XCTAssertEqual(finished, 0)
+        try XCTUnwrap(host.links.last).step(LoomFrameTick(timestamp: 1, target: 1 + 1.0 / 60))
+        XCTAssertEqual(finished, 1)
+        XCTAssertEqual(clock.subscriberCount, 0)
+    }
+
     func testScreenFramesDeliverToEveryDueLink() {
         let frames = LoomScreenFrames()
         frames.isForeground = false
