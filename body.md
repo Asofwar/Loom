@@ -18,6 +18,8 @@ The rest of the PR moves rules out of Mac-only files without changing what macOS
 - M1, macOS 27, Xcode 27.3: this commit builds with the LoomUI, LoomUIPortable and LoomNavigation tests.
 - M1, the lossy texture change alone: of 47 glass tests, 28 passed and 19 crashed before it, and all 47 pass with it.
 - The same changes on the previous `main` (63efc19c): the glass, navigation, modal, segmented control and chart tests pass on the M1, and the shared and LoomDesktop suites (1063 tests) pass on Linux. The rebase onto 633ae730 had no conflicts.
+- Before and after on the M1, modal animation: 111 cases of opening, closing, cancelling and finishing in views and a window that is never shown. The dumps of views, layers and animations are identical. Retargeting halfway depends on the clock: the versions differ by up to 0.008 there, two runs of one version by up to 0.0065.
+- Before and after on the M1, `ChartLayer`: for plot, loading and error and every change between them, layer visibility and frames are identical.
 - New tests cover the texture size and key, the lens mode, the choice of the landing control, the chart stages and which content moves into the morph.
 
-**Not checked:** GPUs of Apple family 8 and newer, where compression stays on as before. Tests that put windows on screen were left out of the Mac run.
+**Not checked:** GPUs of Apple family 8 and newer, where compression stays on as before. The modal animation in a window that is on screen; tests that show windows were left out of the Mac run.
