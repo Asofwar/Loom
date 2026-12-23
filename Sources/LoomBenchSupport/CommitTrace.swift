@@ -30,8 +30,15 @@ public final class CommitTrace {
         guard commits > 1 else { return }
         var text = "=== \(name) frame \(frame) commits \(Int(commits)) at \(String(format: "%.3f", start - origin)) s\n"
         for entry in entries { text += entry + "\n" }
+        let now = CACurrentMediaTime()
+        var ended: [String: Int] = [:]
+        for item in added where item.end > start - 0.03 && item.end < now + 0.002 {
+            let lines = item.stack.dropFirst(3).prefix(14).map { AllocationTrace.describe($0.uintValue) }
+            ended["-- ended " + item.label + " at 0 ms\n" + lines.joined(separator: "\n") + "\n", default: 0] += 1
+        }
+        for (entry, _) in ended.sorted(by: { $0.value > $1.value }).prefix(12) { text += entry }
         let end = allocations ?? AllocationTrace.count
-        for group in AllocationTrace.report(from: 0, to: end).prefix(14) { text += "-- quartz at 0 ms\n" + group.lines.joined(separator: "\n") + "\n" }
+        for group in AllocationTrace.report(from: 0, to: end).prefix(40) where !group.lines.contains(where: { $0.contains("CommitMeter") || $0.contains("CommitTrace") }) { text += "-- quartz at 0 ms\n" + group.lines.joined(separator: "\n") + "\n" }
         let callouts = AllocationTrace.callouts(from: 0, to: end).sorted { $0.value > $1.value }.prefix(8)
         if !callouts.isEmpty { text += "-- callouts at 0 ms\n" + callouts.map { $0.key }.joined(separator: "\n") + "\n" }
         if !AllocationTrace.available { text += "-- quartz unavailable at 0 ms\nno logger\n" }
@@ -48,6 +55,24 @@ public final class CommitTrace {
     private var seen: String?
     private var blocks: [String] = []
     private var allocations: Int?
+    private struct Added {
+        let at: Double
+        let end: Double
+        let label: String
+        let stack: [NSNumber]
+    }
+    private var added: [Added] = []
+
+    func adding(_ animation: CAAnimation?, _ key: String?) {
+        guard enabled, !muted, Thread.isMainThread, isRecording(), let animation, key != "probe" else { return }
+        let now = CACurrentMediaTime()
+        let begin = animation.beginTime > 0 ? animation.beginTime : now
+        let speed = animation.speed > 0 ? Double(animation.speed) : 1
+        let repeats = Double(max(1, animation.repeatCount)) * (animation.autoreverses ? 2 : 1)
+        let label = "\(type(of: animation)) key \(key ?? "nil") path \((animation as? CAPropertyAnimation)?.keyPath ?? "-") duration \(String(format: "%.3f", animation.duration)) removes \(animation.isRemovedOnCompletion) delegate \(animation.delegate.map { String(describing: type(of: $0)) } ?? "none")"
+        added.removeAll { $0.end < now - 1 }
+        added.append(Added(at: now, end: begin + animation.duration * repeats / speed, label: label, stack: Thread.callStackReturnAddresses))
+    }
 
     public func ranBlock(_ file: String, _ line: UInt) {
         guard enabled, !muted, flushed, isRecording() else { return }
@@ -120,6 +145,7 @@ public final class CommitTrace {
         hookAll(NSView.self, label: "NSView", only: ["setNeedsDisplay:", "setNeedsDisplayInRect:", "setNeedsLayout:", "setNeedsUpdateConstraints:", "addSubview:", "addSubview:positioned:relativeTo:", "removeFromSuperview", "setFrame:", "setFrameSize:", "setFrameOrigin:", "setHidden:", "addTrackingArea:", "removeTrackingArea:", "updateTrackingAreas", "invalidateIntrinsicContentSize", "updateLayer", "layout", "displayIfNeeded", "setLayer:", "setWantsLayer:", "setToolTip:", "discardCursorRects", "setAlphaValue:"]) { CommitTrace.shared.appKitTouch($0) }
         hookAll(NSWindow.self, label: "NSWindow", only: ["displayIfNeeded", "layoutIfNeeded", "setViewsNeedDisplay:", "invalidateCursorRectsForView:", "resetCursorRects", "updateConstraintsIfNeeded", "display", "invalidateShadow", "makeFirstResponder:"]) { CommitTrace.shared.appKitTouch($0) }
         hookFlush()
+        hookAdding()
         for name in ["presentationLayer", "modelLayer", "animationKeys", "animationForKey:", "layoutIfNeeded", "displayIfNeeded", "layoutSublayers", "display", "dealloc", "layoutManager", "actionForKey:"] { hookVerified(CALayer.self, name) }
         if let type = NSClassFromString("LoomCoreAnimationCA.LoomAnimationCompletion") { hookVerified(type, "animationDidStop:finished:") }
         let activities: [(CFRunLoopActivity, String)] = [(.beforeTimers, "beforeTimers"), (.beforeSources, "beforeSources"), (.beforeWaiting, "beforeWaiting"), (.afterWaiting, "afterWaiting"), (.exit, "exit")]
@@ -148,6 +174,18 @@ public final class CommitTrace {
             }
             hook(method, label + " " + name, action)
         }
+    }
+
+    private func hookAdding() {
+        let selector = NSSelectorFromString("addAnimation:forKey:")
+        guard let method = class_getInstanceMethod(CALayer.self, selector) else { return }
+        typealias F = @convention(c) (UInt, Selector, CAAnimation?, NSString?) -> Void
+        let call = unsafeBitCast(method_getImplementation(method), to: F.self)
+        let block: @convention(block) (UInt, CAAnimation?, NSString?) -> Void = { this, animation, key in
+            CommitTrace.shared.adding(animation, key as String?)
+            call(this, selector, animation, key)
+        }
+        method_setImplementation(method, imp_implementationWithBlock(block))
     }
 
     private func hookVerified(_ type: AnyClass, _ name: String) {

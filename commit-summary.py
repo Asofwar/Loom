@@ -23,20 +23,22 @@ def ident(entry):
     return stacks.setdefault(entry, "S%d" % (len(stacks) + 1))
 for name, frames in scenes.items():
     groups = collections.OrderedDict()
-    kit, ran, quartz, calls = [collections.Counter() for _ in range(4)]
+    kit, ran, quartz, calls, ends = [collections.Counter() for _ in range(5)]
     for number, commits, at, entries in frames:
         for e in entries:
             if e[0].startswith("appkit"): kit[ident(e)] += 1
             if e[0].startswith("blocks"):
                 for b in set(e[1]): ran[b] += 1
+            if e[0].startswith("ended"): ends[ident(e)] += 1
             if e[0].startswith("quartz"): quartz[ident(e)] += 1
             if e[0].startswith("callouts"):
                 for b in set(e[1]): calls[b] += 1
-        entries = [e for e in entries if not e[0].startswith(("appkit", "blocks", "quartz", "callouts"))]
+        entries = [e for e in entries if not e[0].startswith(("appkit", "blocks", "quartz", "callouts", "ended"))]
         groups.setdefault(tuple(ident(e) for e in entries), []).append((number, at))
     print(f"\n{name}: worst {max(f[1] for f in frames)}, {len(frames)} frames above 1")
     for ids, where in sorted(groups.items(), key=lambda g: -len(g[1]))[:6]:
         print("  %4d x %s  e.g. frame %s" % (len(where), " + ".join(ids), ", ".join("%d (%.2f s)" % w for w in where[:4])))
+    if ends: print("    animations that ended just before: " + ", ".join(f"{k} x{n}" for k, n in ends.most_common(14)))
     if quartz: print("    QuartzCore work after the flush: " + ", ".join(f"{k} x{n}" for k, n in quartz.most_common(12)))
     for k, n in calls.most_common(6): print(f"    run loop callout x{n}: {k[:300]}")
     if ran: print("    main-queue blocks after the flush: " + ", ".join(f"{k} x{n}" for k, n in ran.most_common(12)))

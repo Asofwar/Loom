@@ -41,6 +41,8 @@ enum AllocationTrace {
 
     static var count: Int { traceCount[0] }
 
+    static func describe(_ address: UInt) -> String { UnsafeMutableRawPointer(bitPattern: address).map(name) ?? "?" }
+
     private static func name(_ address: UnsafeMutableRawPointer) -> String {
         var info = Dl_info()
         guard dladdr(address, &info) != 0 else { return "?" }
