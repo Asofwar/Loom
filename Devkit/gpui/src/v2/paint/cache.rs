@@ -252,6 +252,10 @@ impl Cache {
         if self.lookup_key.capacity() > LOOKUP_KEY_CAPACITY_LIMIT {
             self.lookup_key.shrink_to(LOOKUP_KEY_CAPACITY_LIMIT);
         }
+        if self.outline_key.capacity() > LOOKUP_KEY_CAPACITY_LIMIT {
+            self.outline_key.clear();
+            self.outline_key.shrink_to(LOOKUP_KEY_CAPACITY_LIMIT);
+        }
         for layer in std::mem::take(&mut self.transient) {
             for texture in [Some(layer.content), layer.mask].into_iter().flatten() {
                 self.give(layer.size, texture);
@@ -596,8 +600,52 @@ impl Cache {
     }
 }
 
-pub(super) fn write_key(out: &mut Vec<u8>, items: &[Record], parameters: &[f32]) {
-    write_records_key(out, 0, items, parameters, true);
+/// Writes a group by where it is in `source`, so that it keeps its key while
+/// both move by whole pixels.
+pub(super) fn write_group_key(out: &mut Vec<u8>, items: &[Record], first: usize, m: Transform, source: Rect) {
+    out.clear();
+    out.push(3);
+    for v in [m.sx, m.sy, source.size.width.0, source.size.height.0] {
+        out.extend_from_slice(&v.to_le_bytes());
+    }
+    let origin = [(m.tx, source.left()), (m.ty, source.top())].map(|(at, edge)| at as f64 - edge.0 as f64);
+    let mut inner = 0;
+    for (i, item) in items.iter().enumerate() {
+        out.extend_from_slice(&(item.op | (item.curve as u32) << 16).to_le_bytes());
+        if i == 0 && matches!(item.op, 9 | 72) {
+            continue;
+        }
+        out.extend_from_slice(&(item.p.len() as u32).to_le_bytes());
+        let outer = i >= inner;
+        let place = match item.op {
+            3 | 4 | 7 | 64 | 65 | 69 | 76 if outer => Some(0),
+            5 | 11 | 21 if outer => Some(16),
+            _ => None,
+        };
+        if let Some(place) = place {
+            let [x, y] = floats(item.p, place);
+            out.extend_from_slice(&item.p[..place]);
+            for (v, scale, origin) in [(x, m.sx, origin[0]), (y, m.sy, origin[1])] {
+                out.extend_from_slice(&(v as f64 * scale as f64 + origin).to_le_bytes());
+            }
+            out.extend_from_slice(&item.p[place + 8..]);
+        } else {
+            out.extend_from_slice(item.p);
+        }
+        // A gradient may be drawn by a shader first and from a bitmap later,
+        // so a group with one is drawn again wherever it moves.
+        let is_redrawn = match item.op {
+            4 => word(item.p, 48) > 2,
+            64 | 65 => true,
+            _ => outer && place.is_none() && !item.p.is_empty() && !matches!(item.op, 9 | 72),
+        };
+        if is_redrawn {
+            out.extend(origin.iter().flat_map(|v| v.to_le_bytes()));
+        }
+        if outer && matches!(item.op, 11 | 70) {
+            inner = item.end + 1 - first;
+        }
+    }
 }
 
 pub(super) fn write_source_key(out: &mut Vec<u8>, items: &[Record], scale: f32, source: Rect) {
@@ -612,7 +660,6 @@ pub(super) fn write_source_key(out: &mut Vec<u8>, items: &[Record], scale: f32, 
             source.size.width.0,
             source.size.height.0,
         ],
-        false,
     );
 }
 
@@ -634,7 +681,6 @@ pub(super) fn write_shadow_key(
             source.size.width.0,
             source.size.height.0,
         ],
-        false,
     );
     out.extend_from_slice(&sigma.to_le_bytes());
 }
@@ -659,27 +705,23 @@ fn write_records_key(
     tag: u8,
     items: &[Record],
     parameters: &[f32],
-    skip_outer_alpha: bool,
 ) {
     out.clear();
     out.push(tag);
     for v in parameters {
         out.extend_from_slice(&v.to_le_bytes());
     }
-    for (i, item) in items.iter().enumerate() {
+    for item in items {
         out.extend_from_slice(&(item.op | (item.curve as u32) << 16).to_le_bytes());
-        if skip_outer_alpha && i == 0 && matches!(item.op, 9 | 72) {
-            continue;
-        }
         out.extend_from_slice(&(item.p.len() as u32).to_le_bytes());
         out.extend_from_slice(item.p);
     }
 }
 
 #[cfg(test)]
-pub(super) fn key(items: &[Record], parameters: &[f32]) -> Vec<u8> {
+pub(super) fn group_key(items: &[Record], m: Transform, source: Rect) -> Vec<u8> {
     let mut out = Vec::new();
-    write_key(&mut out, items, parameters);
+    write_group_key(&mut out, items, 0, m, source);
     out
 }
 
@@ -723,21 +765,21 @@ mod tests {
             Record::leaf(72, &alpha_params),
             Record::leaf(3, &quad_params),
         ];
-        let params = [2.0, 1.0, -3.5, 40.0, 50.0];
+        let scale = Transform::from_scale(2.0, 2.0);
         let area = rect(4.0, 8.0, 64.0, 32.0);
         let path_bytes = [9u8, 8, 7, 6, 5];
 
         let mut buf = vec![0xff; 128];
-        write_key(&mut buf, &items, &params);
-        assert_eq!(buf, key(&items, &params));
-        assert_eq!(buf[0], 0);
+        write_group_key(&mut buf, &items, 0, scale, area);
+        assert_eq!(buf, group_key(&items, scale, area));
+        assert_eq!(buf[0], 3);
 
-        write_key(&mut buf, &blend_items, &params);
-        assert_eq!(buf, key(&blend_items, &params));
+        write_group_key(&mut buf, &blend_items, 0, scale, area);
+        assert_eq!(buf, group_key(&blend_items, scale, area));
 
         write_source_key(&mut buf, &items, 2.0, area);
         assert_eq!(buf, source_key(&items, 2.0, area));
-        assert_ne!(buf, key(&items, &[2.0, 4.0, 8.0, 64.0, 32.0]));
+        assert_ne!(buf, group_key(&items, scale, area));
 
         write_shadow_key(&mut buf, &items, 2.0, 3.25, area);
         assert_eq!(buf, shadow_key(&items, 2.0, 3.25, area));
@@ -746,6 +788,57 @@ mod tests {
         write_slices_key(&mut buf, &path_bytes, 1.5, area);
         assert_eq!(buf, slices_key(&path_bytes, 1.5, area));
         assert_eq!(buf[0], 2);
+    }
+
+    #[test]
+    fn a_group_keeps_its_key_while_it_moves_by_whole_pixels() {
+        let bytes = |fields: &[f32]| fields.iter().flat_map(|v| v.to_le_bytes()).collect::<Vec<u8>>();
+        let key = |x: f32, y: f32, inner: f32, source: [f32; 2]| {
+            let clip = bytes(&[x, y, 40., 30., 9., 9., 9., 9.]);
+            let quad = bytes(&[x + 2.5, y, 40., 30., 0., 0., 0., 0.]);
+            let image = bytes(&[7., 0., 0., 0., x, y + 1.25, 40., 60., 0., 0., 0., 0., 0., 0., 1., 1., 1.]);
+            let turn = bytes(&[1., 0., 0., 1., x, y]);
+            let dot = bytes(&[inner, 3., 5., 5., 0., 0., 0., 0.]);
+            let mut items = [
+                Record::leaf(7, &clip),
+                Record::leaf(3, &quad),
+                Record::leaf(5, &image),
+                Record::leaf(11, &turn),
+                Record::leaf(3, &dot),
+                Record::leaf(12, &[]),
+                Record::leaf(8, &[]),
+            ];
+            for (item, end) in items.iter_mut().zip([16, 11, 12, 15, 14, 15, 16]) {
+                item.end = end;
+            }
+            let mut out = Vec::new();
+            let m = Transform::from_scale(2., 2.);
+            write_group_key(&mut out, &items, 10, m, rect(source[0], source[1], 80., 60.));
+            out
+        };
+        let still = key(100.5, 200., 1., [201., 400.]);
+        assert_eq!(still, key(103.5, 188.5, 1., [207., 377.]));
+        assert_ne!(still, key(103.5, 188.5, 1., [206., 377.]));
+        assert_ne!(still, key(100.75, 200., 1., [201., 400.]));
+        assert_ne!(still, key(100.5, 200., 2., [201., 400.]));
+    }
+
+    #[test]
+    fn paths_shadows_and_gradients_in_a_moving_group_change_its_key() {
+        for (op, moves) in [(6, true), (70, true), (64, true), (65, true), (4, true), (3, false)] {
+            let mut style = [0u8; 68];
+            style[48] = 3;
+            let key = |x: f32| {
+                let clip: Vec<u8> = [x, 0., 9., 9., 4., 4., 4., 4.].iter().flat_map(|v| v.to_le_bytes()).collect();
+                let mut style = style;
+                style[..4].copy_from_slice(&x.to_le_bytes());
+                let mut items = [Record::leaf(7, &clip), Record::leaf(op, &style), Record::leaf(8, &[])];
+                (items[0].end, items[1].end) = (2, 1);
+                group_key(&items, Transform::identity(), rect(x, 0., 9., 9.))
+            };
+            assert_eq!(key(4.), key(4.), "{op}");
+            assert_eq!(key(4.) != key(5.), moves, "{op}");
+        }
     }
 
     #[test]

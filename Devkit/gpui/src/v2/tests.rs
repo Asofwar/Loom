@@ -2293,6 +2293,59 @@ fn a_moving_shadow_is_blurred_once() {
     assert_eq!(moving.cache.blurs, 2);
 }
 
+#[test]
+fn a_rounded_group_is_drawn_once_while_it_moves_by_whole_pixels() {
+    let frame = |x: f32, y: f32, color: u32| {
+        let mut list = List::new();
+        list.quad([0., 0., 300., 300.], WHITE);
+        list.push(7, &[F(x), F(y), F(120.), F(80.), F(14.), F(14.), F(14.), F(14.)]);
+        list.quad([x, y, 120., 80.], color);
+        moved(&mut list, x + 10.5, y + 7.25);
+        list.quad([0., 0., 30., 20.], GREEN);
+        list.push(12, &[]);
+        list.push(8, &[]);
+        list.finish()
+    };
+    let mut moving = surface(300, 300);
+    for step in 0..20 {
+        let list = frame(20.5 + step as f32 * 3., 180.25 - step as f32 * 7., RED);
+        let pixels = moving.read(&list).unwrap();
+        assert!(pixels == surface(300, 300).read(&list).unwrap(), "step {step}");
+    }
+    assert_eq!(moving.cache.rasters, 2);
+    let list = frame(77.5, 47.25, BLUE);
+    assert!(moving.read(&list).unwrap() == surface(300, 300).read(&list).unwrap());
+    assert_eq!(moving.cache.rasters, 3);
+    let list = frame(77.75, 47.25, BLUE);
+    assert!(moving.read(&list).unwrap() == surface(300, 300).read(&list).unwrap());
+    assert_eq!(moving.cache.rasters, 4);
+}
+
+#[test]
+fn a_moving_group_draws_its_shadows_like_a_new_one() {
+    let frame = |x: f32, y: f32| {
+        let mut list = List::new();
+        list.quad([0., 0., 300., 300.], WHITE);
+        list.push(7, &[F(x), F(y), F(120.), F(80.), F(14.), F(14.), F(14.), F(14.)]);
+        list.quad([x, y, 120., 80.], RED);
+        begin_shadow(&mut list, 0., 2., 4., 0x00000080);
+        list.quad([x + 60.5, y + 20., 30., 20.], BLUE);
+        list.push(71, &[]);
+        moved(&mut list, x + 10.5, y + 7.25);
+        begin_shadow(&mut list, 0., 2., 4., 0x00000080);
+        list.quad([0., 0., 30., 20.], GREEN);
+        list.push(71, &[]);
+        list.push(12, &[]);
+        list.push(8, &[]);
+        list.finish()
+    };
+    let mut moving = surface(300, 300);
+    for step in 0..12 {
+        let list = frame(20.5 + step as f32 * 3., 180.25 - step as f32 * 7.);
+        assert!(moving.read(&list).unwrap() == surface(300, 300).read(&list).unwrap(), "step {step}");
+    }
+}
+
 #[cfg(has_paths)]
 fn bubble(list: &mut List, id: u32, [w, h]: [f32; 2], tail: f32) {
     let mut path = vec![id, 0, 1, 0, 10];

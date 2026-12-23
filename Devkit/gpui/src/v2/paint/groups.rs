@@ -282,17 +282,12 @@ impl Painter<'_, '_> {
                 source,
             );
         } else {
-            cache::write_key(
+            cache::write_group_key(
                 &mut self.cache.lookup_key,
                 &self.items[i..=item.end],
-                &[
-                    m.sx,
-                    m.sy,
-                    m.tx - source.left().0,
-                    m.ty - source.top().0,
-                    source.size.width.0,
-                    source.size.height.0,
-                ],
+                i,
+                m,
+                source,
             );
         }
         let (sw, sh) = size;
