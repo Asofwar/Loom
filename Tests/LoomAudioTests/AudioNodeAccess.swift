@@ -11,4 +11,5 @@ extension LoomAudioSession {
     var effects: AVAudioMixerNode { nodes.effects }
     var musicMixer: AVAudioMixerNode { nodes.musicMixer }
     var environment: AVAudioEnvironmentNode? { nodes.environment }
+    var mainBus: AVAudioNodeBus { nodes.mainBus }
 }

@@ -119,7 +119,7 @@ final class LoomAudioNodeGraph: LoomAudioGraph {
     private(set) var environment: AVAudioEnvironmentNode?
     private let driver: LoomAudioNodeDriver
     private var players: [LoomAudioNodePlayer] = []
-    private var mainBus: AVAudioNodeBus = 0
+    private(set) var mainBus: AVAudioNodeBus = 0
     private var mixerLinked = false
     private var effectsLinked = false
     private var musicLinked = false
