@@ -43,7 +43,7 @@ loom_win32_shell = { path = "windows_shell" }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 anyhow = "1"
-gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "27502139ee8f0ed84aa83819627534955d10ee53", features = ["headless-renderer"] }
+gpui_renderer_metal = { git = "https://github.com/TelegramMessenger/gpui", rev = "27502139ee8f0ed84aa83819627534955d10ee53", features = ["headless-renderer", "runtime_shaders"] }
 objc2 = "0.6"
 objc2-metal = { version = "0.3", default-features = false, features = ["std", "MTLAllocation", "MTLCommandBuffer", "MTLResource", "MTLTexture"] }
 objc2-quartz-core = { version = "0.3", default-features = false, features = ["std", "CAMetalLayer"] }
