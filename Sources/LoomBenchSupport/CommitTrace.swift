@@ -19,13 +19,22 @@ public final class CommitTrace {
         flushed = false
         seen = nil
         blocks = []
+        allocations = nil
+        if enabled { AllocationTrace.stop() }
         start = CACurrentMediaTime()
     }
 
     public func endFrame(_ name: String, _ frame: Int, _ commits: Double) {
-        guard enabled, commits > 1 else { return }
+        guard enabled else { return }
+        AllocationTrace.stop()
+        guard commits > 1 else { return }
         var text = "=== \(name) frame \(frame) commits \(Int(commits)) at \(String(format: "%.3f", start - origin)) s\n"
         for entry in entries { text += entry + "\n" }
+        let end = allocations ?? AllocationTrace.count
+        for group in AllocationTrace.report(from: 0, to: end).prefix(14) { text += "-- quartz at 0 ms\n" + group.lines.joined(separator: "\n") + "\n" }
+        let callouts = AllocationTrace.callouts(from: 0, to: end).sorted { $0.value > $1.value }.prefix(8)
+        if !callouts.isEmpty { text += "-- callouts at 0 ms\n" + callouts.map { $0.key }.joined(separator: "\n") + "\n" }
+        if !AllocationTrace.available { text += "-- quartz unavailable at 0 ms\nno logger\n" }
         if !blocks.isEmpty { text += "-- blocks at 0 ms\n" + blocks.joined(separator: "\n") + "\n" }
         for (name, lines) in appKit.sorted(by: { $0.key < $1.key }) { text += "-- appkit " + name + " at 0 ms\n" + lines.joined(separator: "\n") + "\n" }
         FileHandle.standardError.write(Data(text.utf8))
@@ -38,6 +47,7 @@ public final class CommitTrace {
     private var appKit: [String: [String]] = [:]
     private var seen: String?
     private var blocks: [String] = []
+    private var allocations: Int?
 
     public func ranBlock(_ file: String, _ line: UInt) {
         guard enabled, !muted, flushed, isRecording() else { return }
@@ -73,9 +83,14 @@ public final class CommitTrace {
     private func check(_ place: String) {
         guard enabled, flushed, seen == nil, isOutside() else { return }
         muted = true
+        AllocationTrace.pause(true)
         let open = CommitMeter.shared.isImplicitOpen()
+        AllocationTrace.pause(false)
         muted = false
-        if open { seen = place }
+        if open {
+            seen = place
+            allocations = AllocationTrace.count
+        }
     }
 
     func note(_ kind: String, counted: Bool, implicit: Bool) {
@@ -197,7 +212,10 @@ public final class CommitTrace {
         let block: @convention(block) (UnsafeRawPointer) -> Void = { this in
             if Thread.isMainThread { CommitTrace.shared.note("flush", counted: false, implicit: false) }
             old(this, selector)
-            if Thread.isMainThread { CommitTrace.shared.flushed = true }
+            if Thread.isMainThread, CommitTrace.shared.isRecording() {
+                CommitTrace.shared.flushed = true
+                AllocationTrace.start()
+            }
         }
         method_setImplementation(method, imp_implementationWithBlock(block))
     }

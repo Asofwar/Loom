@@ -8,7 +8,7 @@ OUT=$PWD/commit-probe-out; rm -rf "$OUT"; mkdir -p "$OUT"
 LOOM_BENCH=1 caffeinate -i xcrun swift build -c release --scratch-path .build/bench --product LoomLayoutBench > "$OUT/build.log" 2>&1 || { grep error: "$OUT/build.log" | sort -u | head -30; exit 3; }
 B=$(LOOM_BENCH=1 xcrun swift build -c release --scratch-path .build/bench --show-bin-path)/LoomLayoutBench
 export LOOM_BACKEND=ca LOOM_COMMIT_ONLY=1
-SCENES=${SCENES:-chat-albums-loading chat-fling-live chat-glass-chrome chat-history-prepend chat-selection chatlist-animated-rows emoji-search-morph everything-window nested-cards player-morph-glass push-while-streaming theme-switch voice-playback modal-over-list}
+SCENES=${SCENES:-nested-cards theme-switch chat-fling-live chat-albums-loading voice-playback player-morph-glass emoji-search-morph chatlist-animated-rows}
 for s in $SCENES; do LOOM_COMMIT_TRACE=1 caffeinate -i "$B" --child --backend ca --scenario $s --runs 1 > /dev/null 2>> "$OUT/trace.log"; echo "$s exit $?" >> "$OUT/exit.txt"; done
 python3 commit-summary.py "$OUT/trace.log" > "$OUT/summary.txt"
 cat "$OUT/exit.txt"; wc -c "$OUT/summary.txt"
